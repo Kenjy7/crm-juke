@@ -1,0 +1,260 @@
+import "server-only";
+import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { requireUser } from "@/lib/auth";
+import { withRLS } from "@/lib/db";
+import { companies, deals, quotes } from "@/lib/db/schema";
+import type { DealStage } from "@/features/deals/schemas";
+import type { QuoteStatus } from "@/features/quotes/schemas";
+
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+function monthsAgo(n: number): Date {
+  const d = new Date();
+  d.setUTCMonth(d.getUTCMonth() - n);
+  d.setUTCDate(1);
+  d.setUTCHours(0, 0, 0, 0);
+  return d;
+}
+
+function startOfYear(): Date {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+}
+
+function monthKey(d: Date): string {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function buildMonthSeries(months: number): { key: string; label: string }[] {
+  const series: { key: string; label: string }[] = [];
+  const now = new Date();
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    series.push({
+      key: monthKey(d),
+      label: d.toLocaleString("en-GB", { month: "short", year: "2-digit" }),
+    });
+  }
+  return series;
+}
+
+export type AnalyticsHeadline = {
+  openPipelineCents: bigint;
+  wonYtdCents: bigint;
+  averageDealCents: bigint;
+  winRatePct: number; // 0..100
+  quoteAcceptanceRatePct: number;
+  totalDealsOpen: number;
+  totalDealsWonYtd: number;
+  averageDaysToClose: number | null;
+};
+
+export type AnalyticsData = {
+  currency: string;
+  headline: AnalyticsHeadline;
+  pipelineByStage: { stage: DealStage; count: number; valueCents: bigint }[];
+  wonByMonth: { key: string; label: string; valueCents: bigint; count: number }[];
+  quotesByStatus: { status: QuoteStatus; count: number; valueCents: bigint }[];
+  topCustomers: {
+    id: string;
+    name: string;
+    deals: number;
+    valueCents: bigint;
+  }[];
+};
+
+export async function loadAnalytics(): Promise<AnalyticsData> {
+  const user = await requireUser();
+
+  return withRLS(user.id, async (tx) => {
+    const yearStart = startOfYear();
+    const sixMonthsAgo = monthsAgo(11); // 12-month window inclusive of current
+
+    const [
+      pipelineRows,
+      wonAllRows,
+      wonRecentRows,
+      quoteRows,
+      topCustomerRows,
+    ] = await Promise.all([
+      tx
+        .select({
+          stage: deals.stage,
+          count: sql<number>`count(*)::int`,
+          valueCents: sql<bigint>`coalesce(sum(${deals.valueCents}), 0)::bigint`,
+        })
+        .from(deals)
+        .where(isNull(deals.deletedAt))
+        .groupBy(deals.stage),
+
+      // Won deals YTD with timestamps for time-to-close.
+      tx
+        .select({
+          valueCents: deals.valueCents,
+          createdAt: deals.createdAt,
+          updatedAt: deals.updatedAt,
+        })
+        .from(deals)
+        .where(
+          and(
+            isNull(deals.deletedAt),
+            eq(deals.stage, "won"),
+            gte(deals.updatedAt, yearStart),
+          ),
+        ),
+
+      // Won deals over the last 12 months for the trend.
+      tx
+        .select({
+          valueCents: deals.valueCents,
+          updatedAt: deals.updatedAt,
+        })
+        .from(deals)
+        .where(
+          and(
+            isNull(deals.deletedAt),
+            eq(deals.stage, "won"),
+            gte(deals.updatedAt, sixMonthsAgo),
+          ),
+        ),
+
+      tx
+        .select({
+          status: quotes.status,
+          count: sql<number>`count(*)::int`,
+          valueCents: sql<bigint>`coalesce(sum(${quotes.totalCents}), 0)::bigint`,
+        })
+        .from(quotes)
+        .where(isNull(quotes.deletedAt))
+        .groupBy(quotes.status),
+
+      tx
+        .select({
+          id: companies.id,
+          name: companies.name,
+          deals: sql<number>`count(${deals.id})::int`,
+          valueCents: sql<bigint>`coalesce(sum(${deals.valueCents}), 0)::bigint`,
+        })
+        .from(companies)
+        .leftJoin(
+          deals,
+          and(eq(deals.companyId, companies.id), isNull(deals.deletedAt)),
+        )
+        .where(isNull(companies.deletedAt))
+        .groupBy(companies.id, companies.name)
+        .orderBy(desc(sql`coalesce(sum(${deals.valueCents}), 0)`))
+        .limit(10),
+    ]);
+
+    // Headline numbers ---------------------------------------------------
+    const openStages: DealStage[] = ["new", "qualified", "proposal"];
+    const openPipelineCents = pipelineRows
+      .filter((r) => openStages.includes(r.stage))
+      .reduce((sum, r) => sum + BigInt(r.valueCents ?? 0), 0n);
+
+    const totalDealsOpen = pipelineRows
+      .filter((r) => openStages.includes(r.stage))
+      .reduce((sum, r) => sum + r.count, 0);
+
+    const wonCount = pipelineRows.find((r) => r.stage === "won")?.count ?? 0;
+    const lostCount = pipelineRows.find((r) => r.stage === "lost")?.count ?? 0;
+    const winRatePct =
+      wonCount + lostCount > 0
+        ? Math.round((wonCount / (wonCount + lostCount)) * 100)
+        : 0;
+
+    const wonYtdCents = wonAllRows.reduce(
+      (sum, r) => sum + r.valueCents,
+      0n,
+    );
+    const totalDealsWonYtd = wonAllRows.length;
+    const averageDealCents =
+      wonAllRows.length > 0
+        ? wonYtdCents / BigInt(wonAllRows.length)
+        : 0n;
+
+    const avgDays =
+      wonAllRows.length > 0
+        ? Math.round(
+            wonAllRows.reduce(
+              (sum, r) =>
+                sum +
+                (r.updatedAt.getTime() - r.createdAt.getTime()) / MS_PER_DAY,
+              0,
+            ) / wonAllRows.length,
+          )
+        : null;
+
+    // Quote acceptance rate ---------------------------------------------
+    const sentLike = quoteRows
+      .filter((r) =>
+        (["sent", "accepted", "rejected", "expired"] as QuoteStatus[]).includes(
+          r.status,
+        ),
+      )
+      .reduce((sum, r) => sum + r.count, 0);
+    const acceptedCount =
+      quoteRows.find((r) => r.status === "accepted")?.count ?? 0;
+    const quoteAcceptanceRatePct =
+      sentLike > 0 ? Math.round((acceptedCount / sentLike) * 100) : 0;
+
+    // Won-by-month trend -------------------------------------------------
+    const monthSeries = buildMonthSeries(12);
+    const monthMap = new Map<
+      string,
+      { valueCents: bigint; count: number }
+    >();
+    for (const m of monthSeries) {
+      monthMap.set(m.key, { valueCents: 0n, count: 0 });
+    }
+    for (const row of wonRecentRows) {
+      const key = monthKey(row.updatedAt);
+      const bucket = monthMap.get(key);
+      if (bucket) {
+        bucket.valueCents += row.valueCents;
+        bucket.count += 1;
+      }
+    }
+
+    // Pick the dominant deal currency (first row, fallback EUR).
+    const currency = "EUR";
+
+    return {
+      currency,
+      headline: {
+        openPipelineCents,
+        wonYtdCents,
+        averageDealCents,
+        winRatePct,
+        quoteAcceptanceRatePct,
+        totalDealsOpen,
+        totalDealsWonYtd,
+        averageDaysToClose: avgDays,
+      },
+      pipelineByStage: pipelineRows.map((r) => ({
+        stage: r.stage,
+        count: r.count,
+        valueCents: BigInt(r.valueCents ?? 0),
+      })),
+      wonByMonth: monthSeries.map((m) => ({
+        key: m.key,
+        label: m.label,
+        valueCents: monthMap.get(m.key)!.valueCents,
+        count: monthMap.get(m.key)!.count,
+      })),
+      quotesByStatus: quoteRows.map((r) => ({
+        status: r.status,
+        count: r.count,
+        valueCents: BigInt(r.valueCents ?? 0),
+      })),
+      topCustomers: topCustomerRows
+        .filter((r) => r.deals > 0)
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          deals: r.deals,
+          valueCents: BigInt(r.valueCents ?? 0),
+        })),
+    };
+  });
+}

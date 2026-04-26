@@ -1,0 +1,60 @@
+import { z } from "zod";
+
+const optionalUuid = z
+  .string()
+  .refine(
+    (v) => v === "" || z.uuid().safeParse(v).success,
+    "Invalid",
+  );
+
+export const TASK_RELATED_TYPES = ["contact", "company", "deal"] as const;
+export type TaskRelatedType = (typeof TASK_RELATED_TYPES)[number];
+
+export const taskFormSchema = z
+  .object({
+    title: z.string().trim().min(1, "Required").max(200),
+    description: z.string().trim().max(2000),
+    dueDate: z
+      .string()
+      .refine(
+        (v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v),
+        "Invalid date",
+      ),
+    relatedType: z.enum(TASK_RELATED_TYPES),
+    relatedId: optionalUuid,
+  })
+  .refine(
+    (data) => data.relatedId !== "",
+    {
+      message: "Pick a related contact, company, or deal",
+      path: ["relatedId"],
+    },
+  );
+
+export type TaskFormValues = z.output<typeof taskFormSchema>;
+
+export const updateTaskSchema = z
+  .object({
+    id: z.uuid(),
+    title: z.string().trim().min(1, "Required").max(200),
+    description: z.string().trim().max(2000),
+    dueDate: z
+      .string()
+      .refine(
+        (v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v),
+        "Invalid date",
+      ),
+    relatedType: z.enum(TASK_RELATED_TYPES),
+    relatedId: optionalUuid,
+  })
+  .refine((data) => data.relatedId !== "", {
+    message: "Pick a related contact, company, or deal",
+    path: ["relatedId"],
+  });
+
+export const toggleTaskSchema = z.object({
+  id: z.uuid(),
+  completed: z.boolean(),
+});
+
+export const idSchema = z.object({ id: z.uuid() });

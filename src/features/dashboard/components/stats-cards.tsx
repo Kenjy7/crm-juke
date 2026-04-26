@@ -1,0 +1,63 @@
+import { Briefcase, CheckSquare, TrendingUp, Trophy } from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { formatCents } from "@/lib/format";
+
+export function StatsCards({
+  openDealCount,
+  pipelineValueCents,
+  wonThisMonthCents,
+  tasksDueCount,
+}: {
+  openDealCount: number;
+  pipelineValueCents: bigint;
+  wonThisMonthCents: bigint;
+  tasksDueCount: number;
+}) {
+  const items = [
+    {
+      label: "Open deals",
+      value: openDealCount.toString(),
+      icon: Briefcase,
+    },
+    {
+      label: "Pipeline value",
+      value: formatCents(pipelineValueCents),
+      icon: TrendingUp,
+    },
+    {
+      label: "Won this month",
+      value: formatCents(wonThisMonthCents),
+      icon: Trophy,
+    },
+    {
+      label: "Tasks due this week",
+      value: tasksDueCount.toString(),
+      icon: CheckSquare,
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {items.map(({ label, value, icon: Icon }) => (
+        <Card key={label}>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+            <CardTitle className="text-muted-foreground text-sm font-normal">
+              {label}
+            </CardTitle>
+            <Icon className="text-muted-foreground size-4" />
+          </CardHeader>
+          <CardContent>
+            <div className="font-mono text-3xl font-semibold tabular-nums tracking-tight">
+              {value}
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
