@@ -1,3 +1,5 @@
+import { getDailyBriefing } from "@/features/dashboard/briefing";
+import { DailyBriefing } from "@/features/dashboard/components/daily-briefing";
 import { listRecentActivity } from "@/features/dashboard/queries";
 import { RecentActivity } from "@/features/dashboard/components/recent-activity";
 import { StatsCards } from "@/features/dashboard/components/stats-cards";
@@ -6,6 +8,13 @@ import { listDeals } from "@/features/deals/queries";
 import { listTasks } from "@/features/tasks/queries";
 import { requireWorkspace } from "@/lib/auth";
 import { formatCents } from "@/lib/format";
+
+function greetingFor(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
 
 const DAY_MS = 86_400_000;
 
@@ -35,10 +44,11 @@ function summarySentence(args: {
 export default async function DashboardPage() {
   const { workspaceName } = await requireWorkspace();
 
-  const [dealRows, taskRows, activityRows] = await Promise.all([
+  const [dealRows, taskRows, activityRows, briefing] = await Promise.all([
     listDeals(),
     listTasks(),
     listRecentActivity(15),
+    getDailyBriefing(),
   ]);
 
   const now = new Date();
@@ -90,6 +100,8 @@ export default async function DashboardPage() {
         wonThisMonthCents={wonThisMonthCents}
         tasksDueCount={upcoming.length}
       />
+
+      <DailyBriefing briefing={briefing} greeting={greetingFor()} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <UpcomingTasks rows={upcoming} />

@@ -10,13 +10,22 @@ import {
 } from "@/components/ui/card";
 import { ActivityTimeline } from "@/features/activity/components/activity-timeline";
 import { listActivitiesFor } from "@/features/activity/queries";
+import { AttachmentsCard } from "@/features/attachments/components/attachments-card";
+import { listAttachmentsFor } from "@/features/attachments/queries";
+import { isStorageConfigured } from "@/lib/supabase/admin";
+import { ConvertFromQuoteButton } from "@/features/invoices/components/convert-from-quote-button";
+import { EntityTags } from "@/features/tags/components/entity-tags";
 import { QuoteDeleteButton } from "@/features/quotes/components/quote-delete-button";
+import { QuoteSendButton } from "@/features/quotes/components/quote-send-button";
+import { QuoteShareButton } from "@/features/quotes/components/quote-share-button";
 import { QuoteStatusBadge } from "@/features/quotes/components/status-badge";
 import { QuoteStatusMenu } from "@/features/quotes/components/quote-status-menu";
 import { getQuote } from "@/features/quotes/queries";
 import { computeQuote } from "@/features/quotes/totals";
 import { suggestVatRate } from "@/features/quotes/vat";
 import { COUNTRY_NAMES } from "@/lib/countries";
+import { isEmailConfigured } from "@/lib/email";
+import { env } from "@/env";
 import { formatCents, formatDateString } from "@/lib/format";
 
 export default async function QuoteDetailPage({
@@ -28,7 +37,10 @@ export default async function QuoteDetailPage({
   const quote = await getQuote(id);
   if (!quote) notFound();
 
-  const activities = await listActivitiesFor("quote", quote.id);
+  const [activities, attachments] = await Promise.all([
+    listActivitiesFor("quote", quote.id),
+    listAttachmentsFor("quote", quote.id),
+  ]);
 
   const totals = computeQuote(
     quote.lines.map((l) => ({
@@ -69,7 +81,7 @@ export default async function QuoteDetailPage({
           All quotes
         </Button>
         <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
+          <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-3">
               <h1 className="font-mono text-3xl font-semibold tracking-tight">
                 {quote.number}
@@ -79,6 +91,9 @@ export default async function QuoteDetailPage({
             {quote.title && (
               <p className="text-muted-foreground text-sm">{quote.title}</p>
             )}
+            <div className="pt-1">
+              <EntityTags entity="quote" entityId={quote.id} />
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -99,7 +114,37 @@ export default async function QuoteDetailPage({
               <Pencil className="size-4" />
               Edit
             </Button>
+            <QuoteShareButton
+              quoteId={quote.id}
+              initialToken={quote.publicToken}
+              publicViewedAt={quote.publicViewedAt}
+              baseUrl={env.NEXT_PUBLIC_APP_URL}
+            />
+            <QuoteSendButton
+              quoteId={quote.id}
+              quoteNumber={quote.number}
+              defaultTo={quote.contact?.email ?? ""}
+              defaultSubject={
+                quote.title
+                  ? `${quote.title} — ${quote.number}`
+                  : `Quote ${quote.number}`
+              }
+              defaultBody={`Hi${
+                quote.contact?.firstName ? ` ${quote.contact.firstName}` : ""
+              },\n\nPlease find attached our quote ${quote.number}.${
+                quote.publicToken
+                  ? `\n\nYou can also view and accept it online: ${env.NEXT_PUBLIC_APP_URL}/q/${quote.publicToken}`
+                  : ""
+              }\n\nLet us know if you have any questions.\n\nKind regards`}
+              emailConfigured={isEmailConfigured()}
+            />
             <QuoteStatusMenu id={quote.id} current={quote.status} />
+            <ConvertFromQuoteButton
+              quoteId={quote.id}
+              disabled={
+                quote.status === "rejected" || quote.status === "expired"
+              }
+            />
             <QuoteDeleteButton id={quote.id} />
           </div>
         </div>
@@ -295,6 +340,13 @@ export default async function QuoteDetailPage({
           </CardContent>
         </Card>
       )}
+
+      <AttachmentsCard
+        entity="quote"
+        entityId={quote.id}
+        attachments={attachments}
+        storageConfigured={isStorageConfigured()}
+      />
 
       <ActivityTimeline activities={activities} />
     </div>

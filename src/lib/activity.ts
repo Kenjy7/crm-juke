@@ -1,11 +1,10 @@
 import "server-only";
+import type { db } from "@/lib/db";
 import { activities } from "@/lib/db/schema";
 
-type Tx = Parameters<
-  Parameters<
-    typeof import("@/lib/db").db.transaction
-  >[0]
->[0];
+type Tx =
+  | Parameters<Parameters<typeof db.transaction>[0]>[0]
+  | typeof db;
 
 type Verb =
   | "created"
@@ -17,13 +16,20 @@ type Verb =
   | "note_added"
   | "assigned";
 
-type ObjectType = "contact" | "company" | "deal" | "task" | "note" | "quote";
+type ObjectType =
+  | "contact"
+  | "company"
+  | "deal"
+  | "task"
+  | "note"
+  | "quote"
+  | "invoice";
 
 export async function logActivity(
   tx: Tx,
   params: {
     workspaceId: string;
-    actorId: string;
+    actorId: string | null;
     verb: Verb;
     objectType: ObjectType;
     objectId: string;

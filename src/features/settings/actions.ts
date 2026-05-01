@@ -60,6 +60,9 @@ export const updateIssuerAction = workspaceActionClient
           parsedInput.defaultVatRate.replace(",", "."),
         ).toFixed(2),
         quoteFooterNote: orNull(parsedInput.quoteFooterNote),
+        peppolEnabled: parsedInput.peppolEnabled,
+        peppolEndpointId: orNull(parsedInput.peppolEndpointId),
+        peppolEndpointScheme: orNull(parsedInput.peppolEndpointScheme),
       })
       .where(eq(workspaces.id, ctx.workspaceId))
       .returning({ id: workspaces.id });

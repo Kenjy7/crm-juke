@@ -1,5 +1,6 @@
 "use server";
 
+import crypto from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -37,6 +38,7 @@ function toRow(input: CompanyFormValues) {
     addressLine1: orNull(input.addressLine1),
     addressLine2: orNull(input.addressLine2),
     notes: orNull(input.notes),
+    customFields: input.customFields ?? {},
   };
 }
 
@@ -175,4 +177,138 @@ export const bulkSoftDeleteCompaniesAction = workspaceActionClient
 
     revalidatePath("/companies");
     return { count: updated.length };
+  });
+
+// --- Apollo enrichment ---------------------------------------------------
+
+export const enrichCompanyAction = workspaceActionClient
+  .inputSchema(idSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { enrichOrganization, isApolloConfigured } = await import(
+      "@/lib/apollo"
+    );
+
+    if (!isApolloConfigured()) {
+      throw new ActionError(
+        "Apollo is not configured. Set APOLLO_API_KEY in .env.local.",
+      );
+    }
+
+    const [existing] = await ctx.db
+      .select()
+      .from(companies)
+      .where(
+        and(
+          eq(companies.id, parsedInput.id),
+          eq(companies.workspaceId, ctx.workspaceId),
+          isNull(companies.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) throw new ActionError("Company not found");
+    if (!existing.website && !existing.name) {
+      throw new ActionError("Add a website (or name) to the company first.");
+    }
+
+    const lookup = existing.website ?? existing.name;
+    const result = await enrichOrganization(lookup);
+
+    if (!result.ok) {
+      throw new ActionError(result.message);
+    }
+
+    // Only fill blanks — never overwrite existing data.
+    const updates: Record<string, unknown> = { enrichedAt: new Date() };
+    const filled: string[] = [];
+    const fill = (key: string, current: unknown, next: unknown) => {
+      if (next !== null && next !== undefined && next !== "" && !current) {
+        updates[key] = next;
+        filled.push(key);
+      }
+    };
+
+    fill("website", existing.website, result.websiteUrl ?? `https://${result.domain}`);
+    fill("industry", existing.industry, result.industry);
+    fill("phone", existing.phone, result.phone);
+    fill("linkedinUrl", existing.linkedinUrl, result.linkedinUrl);
+    fill("employees", existing.employees, result.employees);
+    fill("foundedYear", existing.foundedYear, result.foundedYear);
+    fill("city", existing.city, result.city);
+    fill("country", existing.country, result.country?.slice(0, 2)?.toUpperCase());
+    fill("notes", existing.notes, result.description);
+
+    await ctx.db
+      .update(companies)
+      .set(updates)
+      .where(eq(companies.id, parsedInput.id));
+
+    await logActivity(ctx.db, {
+      workspaceId: ctx.workspaceId,
+      actorId: ctx.userId,
+      verb: "updated",
+      objectType: "company",
+      objectId: parsedInput.id,
+      metadata: {
+        name: existing.name,
+        enriched: true,
+        filled,
+      },
+    });
+
+    revalidatePath("/companies");
+    revalidatePath(`/companies/${parsedInput.id}`);
+    return { filled };
+  });
+
+// --- Customer portal toggle ---------------------------------------------
+
+function newPortalToken(): string {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+export const generateCompanyPortalAction = workspaceActionClient
+  .inputSchema(idSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const [existing] = await ctx.db
+      .select({ portalToken: companies.portalToken })
+      .from(companies)
+      .where(
+        and(
+          eq(companies.id, parsedInput.id),
+          eq(companies.workspaceId, ctx.workspaceId),
+          isNull(companies.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) throw new ActionError("Company not found");
+
+    const token = existing.portalToken ?? newPortalToken();
+    if (!existing.portalToken) {
+      await ctx.db
+        .update(companies)
+        .set({ portalToken: token })
+        .where(eq(companies.id, parsedInput.id));
+    }
+
+    revalidatePath(`/companies/${parsedInput.id}`);
+    return { token };
+  });
+
+export const revokeCompanyPortalAction = workspaceActionClient
+  .inputSchema(idSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    await ctx.db
+      .update(companies)
+      .set({ portalToken: null, portalLastViewedAt: null })
+      .where(
+        and(
+          eq(companies.id, parsedInput.id),
+          eq(companies.workspaceId, ctx.workspaceId),
+        ),
+      );
+
+    revalidatePath(`/companies/${parsedInput.id}`);
+    return { id: parsedInput.id };
   });

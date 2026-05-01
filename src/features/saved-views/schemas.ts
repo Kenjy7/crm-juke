@@ -5,6 +5,7 @@ export const SAVED_VIEW_ENTITIES = [
   "contact",
   "company",
   "quote",
+  "invoice",
   "task",
 ] as const;
 

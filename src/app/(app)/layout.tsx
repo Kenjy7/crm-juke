@@ -7,6 +7,11 @@ import { AppSidebar } from "@/components/app/app-sidebar";
 import { CommandPalette } from "@/features/command-palette/command-palette";
 import { loadCommandIndex } from "@/features/command-palette/queries";
 import { SearchTrigger } from "@/features/command-palette/search-trigger";
+import { NotificationsBell } from "@/features/notifications/components/notifications-bell";
+import {
+  getUnreadNotificationCount,
+  listNotifications,
+} from "@/features/notifications/queries";
 import { requireWorkspace } from "@/lib/auth";
 
 export default async function AppLayout({
@@ -15,7 +20,11 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const { workspaceName, user } = await requireWorkspace();
-  const commandIndex = await loadCommandIndex();
+  const [commandIndex, recentNotifications, unreadCount] = await Promise.all([
+    loadCommandIndex(),
+    listNotifications({ limit: 10 }),
+    getUnreadNotificationCount(),
+  ]);
 
   return (
     <SidebarProvider>
@@ -29,6 +38,10 @@ export default async function AppLayout({
             <SidebarTrigger className="-ml-1" />
             <div className="flex-1" />
             <SearchTrigger />
+            <NotificationsBell
+              notifications={recentNotifications}
+              unreadCount={unreadCount}
+            />
           </header>
           <div className="flex flex-1 flex-col gap-4 p-6 md:p-10">
             {children}

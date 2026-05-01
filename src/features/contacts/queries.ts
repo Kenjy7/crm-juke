@@ -1,29 +1,43 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { companies, contacts } from "@/lib/db/schema";
+import { companies, contacts, tagAssignments } from "@/lib/db/schema";
 
 export async function listContacts(
-  opts: { companyId?: string } = {},
+  opts: { companyId?: string; tagIds?: string[] } = {},
 ) {
   const user = await requireUser();
-  return withRLS(user.id, (tx) =>
-    tx
+  return withRLS(user.id, (tx) => {
+    const filters = [isNull(contacts.deletedAt)];
+    if (opts.companyId) filters.push(eq(contacts.companyId, opts.companyId));
+    if (opts.tagIds && opts.tagIds.length > 0) {
+      filters.push(
+        inArray(
+          contacts.id,
+          tx
+            .select({ id: tagAssignments.entityId })
+            .from(tagAssignments)
+            .where(
+              and(
+                eq(tagAssignments.entity, "contact"),
+                inArray(tagAssignments.tagId, opts.tagIds),
+              ),
+            ),
+        ),
+      );
+    }
+
+    return tx
       .select({
         contact: contacts,
         companyName: companies.name,
       })
       .from(contacts)
       .leftJoin(companies, eq(companies.id, contacts.companyId))
-      .where(
-        and(
-          isNull(contacts.deletedAt),
-          opts.companyId ? eq(contacts.companyId, opts.companyId) : undefined,
-        ),
-      )
-      .orderBy(asc(contacts.firstName), asc(contacts.lastName)),
-  );
+      .where(and(...filters))
+      .orderBy(asc(contacts.firstName), asc(contacts.lastName));
+  });
 }
 
 export type ContactListItem = Awaited<ReturnType<typeof listContacts>>[number];

@@ -1,6 +1,8 @@
 import { FileText, Plus } from "lucide-react";
 import Link from "next/link";
+import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs } from "@/components/app/filter-tabs";
+import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { QuotesTable } from "@/features/quotes/components/quotes-table";
 import { QUOTE_STATUS_LABELS } from "@/features/quotes/components/status-badge";
@@ -57,10 +59,10 @@ export default async function QuotesPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Quotes</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
+      <PageHeader
+        title="Quotes"
+        description={
+          <>
             {rows.length} {rows.length === 1 ? "quote" : "quotes"}
             {rows.length > 0 && (
               <>
@@ -71,13 +73,15 @@ export default async function QuotesPage({
                 {status ? ` ${QUOTE_STATUS_LABELS[status]}` : " total"}
               </>
             )}
-          </p>
-        </div>
-        <Button render={<Link href="/quotes/new" />}>
-          <Plus className="size-4" />
-          New quote
-        </Button>
-      </div>
+          </>
+        }
+        actions={
+          <Button render={<Link href="/quotes/new" />}>
+            <Plus className="size-4" />
+            New quote
+          </Button>
+        }
+      />
 
       {all.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -102,25 +106,19 @@ export default async function QuotesPage({
       )}
 
       {all.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
-          <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
-            <FileText className="size-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-medium">No quotes yet</h2>
-            <p className="text-muted-foreground text-sm">
-              Send a proposal with line items, BTW rules, and a one-click PDF.
-            </p>
-          </div>
-          <Button variant="outline" render={<Link href="/quotes/new" />}>
-            <Plus className="size-4" />
-            Create your first quote
-          </Button>
-        </div>
+        <EmptyState
+          icon={FileText}
+          title="No quotes yet"
+          description="Send a proposal with line items, BTW rules, and a one-click PDF."
+          action={
+            <Button variant="outline" render={<Link href="/quotes/new" />}>
+              <Plus className="size-4" />
+              Create your first quote
+            </Button>
+          }
+        />
       ) : rows.length === 0 ? (
-        <p className="text-muted-foreground rounded-lg border border-dashed py-12 text-center text-sm">
-          No quotes in this status.
-        </p>
+        <EmptyStateInline title="No quotes in this status." />
       ) : (
         <QuotesTable rows={rows} />
       )}

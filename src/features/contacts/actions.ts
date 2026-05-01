@@ -33,6 +33,7 @@ function toRow(input: ContactFormValues) {
     postalCode: orNull(input.postalCode),
     addressLine1: orNull(input.addressLine1),
     addressLine2: orNull(input.addressLine2),
+    customFields: input.customFields ?? {},
   };
 }
 
@@ -159,4 +160,91 @@ export const bulkSoftDeleteContactsAction = workspaceActionClient
 
     revalidatePath("/contacts");
     return { count: updated.length };
+  });
+
+// --- Apollo enrichment ---------------------------------------------------
+
+export const enrichContactAction = workspaceActionClient
+  .inputSchema(idSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { enrichPerson, isApolloConfigured } = await import("@/lib/apollo");
+    const { companies: companiesTable } = await import("@/lib/db/schema");
+
+    if (!isApolloConfigured()) {
+      throw new ActionError(
+        "Apollo is not configured. Set APOLLO_API_KEY in .env.local.",
+      );
+    }
+
+    const [existing] = await ctx.db
+      .select()
+      .from(contacts)
+      .where(
+        and(
+          eq(contacts.id, parsedInput.id),
+          eq(contacts.workspaceId, ctx.workspaceId),
+          isNull(contacts.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) throw new ActionError("Contact not found");
+
+    let domain: string | undefined;
+    if (existing.companyId) {
+      const [company] = await ctx.db
+        .select({ website: companiesTable.website })
+        .from(companiesTable)
+        .where(eq(companiesTable.id, existing.companyId))
+        .limit(1);
+      if (company?.website) domain = company.website;
+    }
+
+    const result = await enrichPerson({
+      email: existing.email ?? undefined,
+      firstName: existing.firstName,
+      lastName: existing.lastName ?? undefined,
+      domain,
+    });
+
+    if (!result.ok) {
+      throw new ActionError(result.message);
+    }
+
+    const updates: Record<string, unknown> = { enrichedAt: new Date() };
+    const filled: string[] = [];
+    const fill = (key: string, current: unknown, next: unknown) => {
+      if (next !== null && next !== undefined && next !== "" && !current) {
+        updates[key] = next;
+        filled.push(key);
+      }
+    };
+
+    fill("email", existing.email, result.email);
+    fill("title", existing.title, result.title);
+    fill("linkedinUrl", existing.linkedinUrl, result.linkedinUrl);
+    fill("city", existing.city, result.city);
+    fill("country", existing.country, result.country?.slice(0, 2)?.toUpperCase());
+
+    await ctx.db
+      .update(contacts)
+      .set(updates)
+      .where(eq(contacts.id, parsedInput.id));
+
+    await logActivity(ctx.db, {
+      workspaceId: ctx.workspaceId,
+      actorId: ctx.userId,
+      verb: "updated",
+      objectType: "contact",
+      objectId: parsedInput.id,
+      metadata: {
+        name: [existing.firstName, existing.lastName].filter(Boolean).join(" "),
+        enriched: true,
+        filled,
+      },
+    });
+
+    revalidatePath("/contacts");
+    revalidatePath(`/contacts/${parsedInput.id}`);
+    return { filled };
   });

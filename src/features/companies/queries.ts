@@ -1,18 +1,38 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { withRLS } from "@/lib/db";
-import { companies } from "@/lib/db/schema";
+import { companies, tagAssignments } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth";
 
-export async function listCompanies() {
+export async function listCompanies(opts: { tagIds?: string[] } = {}) {
   const user = await requireUser();
-  return withRLS(user.id, (tx) =>
-    tx
+
+  return withRLS(user.id, (tx) => {
+    const filters = [isNull(companies.deletedAt)];
+    if (opts.tagIds && opts.tagIds.length > 0) {
+      // Match any of the requested tags (OR semantics).
+      filters.push(
+        inArray(
+          companies.id,
+          tx
+            .select({ id: tagAssignments.entityId })
+            .from(tagAssignments)
+            .where(
+              and(
+                eq(tagAssignments.entity, "company"),
+                inArray(tagAssignments.tagId, opts.tagIds),
+              ),
+            ),
+        ),
+      );
+    }
+
+    return tx
       .select()
       .from(companies)
-      .where(isNull(companies.deletedAt))
-      .orderBy(asc(companies.name)),
-  );
+      .where(and(...filters))
+      .orderBy(asc(companies.name));
+  });
 }
 
 export async function listCompaniesForSelect() {

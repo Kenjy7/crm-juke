@@ -5,6 +5,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -59,6 +60,9 @@ function defaultsFromWorkspace(w: Workspace): IssuerSettingsValues {
         : "EUR",
     defaultVatRate: w.defaultVatRate ?? "21.00",
     quoteFooterNote: w.quoteFooterNote ?? "",
+    peppolEnabled: w.peppolEnabled ?? false,
+    peppolEndpointId: w.peppolEndpointId ?? "",
+    peppolEndpointScheme: w.peppolEndpointScheme ?? "",
   };
 }
 
@@ -82,6 +86,7 @@ export function IssuerForm({ workspace }: { workspace: Workspace }) {
   const { errors, isDirty } = form.formState;
   const country = form.watch("issuerCountry");
   const currency = form.watch("defaultCurrency");
+  const peppolEnabled = form.watch("peppolEnabled");
 
   return (
     <Card>
@@ -253,6 +258,59 @@ export function IssuerForm({ workspace }: { workspace: Workspace }) {
                 Shown at the bottom of every quote PDF.
               </FieldDescription>
             </Field>
+
+            <div className="border-t pt-5 space-y-5">
+              <div>
+                <h3 className="text-sm font-semibold">Peppol e-invoicing</h3>
+                <p className="text-muted-foreground text-xs">
+                  Required for Belgian B2B invoicing from 2026 onwards.
+                </p>
+              </div>
+
+              <Field>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={peppolEnabled}
+                    onCheckedChange={(v) =>
+                      form.setValue("peppolEnabled", v === true, {
+                        shouldDirty: true,
+                      })
+                    }
+                  />
+                  Enable Peppol dispatch from this workspace
+                </label>
+              </Field>
+
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="peppolEndpointId">
+                    Legal entity / endpoint ID
+                  </FieldLabel>
+                  <Input
+                    id="peppolEndpointId"
+                    placeholder="Storecove legal_entity_id"
+                    {...form.register("peppolEndpointId")}
+                  />
+                  <FieldDescription>
+                    For Storecove this is the numeric legal_entity_id from your
+                    account.
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="peppolEndpointScheme">
+                    Endpoint scheme
+                  </FieldLabel>
+                  <Input
+                    id="peppolEndpointScheme"
+                    placeholder="9925 (BE-VAT)"
+                    {...form.register("peppolEndpointScheme")}
+                  />
+                  <FieldDescription>
+                    Defaults to 9925 for Belgium when blank.
+                  </FieldDescription>
+                </Field>
+              </div>
+            </div>
           </FieldGroup>
         </CardContent>
         <CardFooter className="border-t bg-muted/30 mt-6 flex justify-end">

@@ -49,7 +49,8 @@ import {
   dealFormSchema,
   type DealFormValues,
 } from "@/features/deals/schemas";
-import type { Deal } from "@/lib/db/schema";
+import { CustomFieldsSection } from "@/features/custom-fields/components/custom-fields-section";
+import type { CustomFieldDefinition, Deal } from "@/lib/db/schema";
 import { centsToInput } from "@/lib/format";
 
 type Props = {
@@ -57,6 +58,7 @@ type Props = {
   deal?: Deal;
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
+  customFieldDefinitions?: CustomFieldDefinition[];
   defaultCompanyId?: string | null;
   defaultContactId?: string | null;
   children?: React.ReactNode;
@@ -72,6 +74,7 @@ const empty: DealFormValues = {
   contactId: "",
   companyId: "",
   expectedCloseDate: "",
+  customFields: {},
 };
 
 function defaultsFromDeal(d: Deal): DealFormValues {
@@ -86,6 +89,7 @@ function defaultsFromDeal(d: Deal): DealFormValues {
     contactId: d.contactId ?? "",
     companyId: d.companyId ?? "",
     expectedCloseDate: d.expectedCloseDate ?? "",
+    customFields: (d.customFields as DealFormValues["customFields"]) ?? {},
   };
 }
 
@@ -94,6 +98,7 @@ export function DealFormDialog({
   deal,
   companies,
   contacts,
+  customFieldDefinitions = [],
   defaultCompanyId,
   defaultContactId,
   children,
@@ -286,6 +291,24 @@ export function DealFormDialog({
               />
             </Field>
           </FieldGroup>
+
+          {customFieldDefinitions.length > 0 && (
+            <div className="mt-6 border-t pt-4">
+              <h3 className="text-sm font-medium mb-3">Custom fields</h3>
+              <CustomFieldsSection
+                definitions={customFieldDefinitions}
+                values={form.watch("customFields") ?? {}}
+                onChange={(key, value) => {
+                  const current = form.getValues("customFields") ?? {};
+                  form.setValue(
+                    "customFields",
+                    { ...current, [key]: value as never },
+                    { shouldDirty: true },
+                  );
+                }}
+              />
+            </div>
+          )}
 
           <DialogFooter className="mt-6">
             <Button

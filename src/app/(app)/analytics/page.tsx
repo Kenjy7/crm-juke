@@ -1,3 +1,6 @@
+import { PageHeader } from "@/components/app/page-header";
+import { CloseReasonsChart } from "@/features/analytics/components/close-reasons-chart";
+import { ForecastChart } from "@/features/analytics/components/forecast-chart";
 import { HeadlineCards } from "@/features/analytics/components/headline-cards";
 import { PipelineByStage } from "@/features/analytics/components/pipeline-by-stage";
 import { QuoteFunnel } from "@/features/analytics/components/quote-funnel";
@@ -10,19 +13,28 @@ export default async function AnalyticsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Analytics</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Snapshot of your pipeline, revenue, and conversion.
-        </p>
-      </div>
+      <PageHeader
+        title="Analytics"
+        description="Snapshot of your pipeline, revenue, and conversion."
+      />
 
       <HeadlineCards headline={data.headline} currency={data.currency} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <WonByMonthChart data={data.wonByMonth} currency={data.currency} />
+        <ForecastChart
+          data={data.forecastByMonth}
+          currency={data.currency}
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
         <PipelineByStage
           rows={data.pipelineByStage}
+          currency={data.currency}
+        />
+        <CloseReasonsChart
+          rows={data.closeReasons}
           currency={data.currency}
         />
       </div>

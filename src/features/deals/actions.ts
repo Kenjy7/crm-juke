@@ -2,15 +2,18 @@
 
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { logActivity } from "@/lib/activity";
-import { deals } from "@/lib/db/schema";
+import { deals, pipelineStages } from "@/lib/db/schema";
 import { parseAmountToCents } from "@/lib/format";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import { fireTrigger } from "@/features/automations/engine";
 import {
   bulkIdsSchema,
   bulkUpdateStageSchema,
   dealFormSchema,
   type DealFormValues,
+  type DealStage,
   idSchema,
   updateDealSchema,
   updateDealStageSchema,
@@ -28,6 +31,7 @@ function toRow(input: DealFormValues) {
     contactId: orNull(input.contactId),
     companyId: orNull(input.companyId),
     expectedCloseDate: orNull(input.expectedCloseDate),
+    customFields: input.customFields ?? {},
   };
 }
 
@@ -128,9 +132,24 @@ export const updateDealStageAction = workspaceActionClient
 
     if (old.stage === parsedInput.stage) return { id: parsedInput.id };
 
+    const isClosing =
+      parsedInput.stage === "won" || parsedInput.stage === "lost";
+
+    const update: Record<string, unknown> = { stage: parsedInput.stage };
+    if (isClosing) {
+      update.closedAt = new Date();
+      update.closeReason = parsedInput.closeReason?.trim() || null;
+      update.closeNote = parsedInput.closeNote?.trim() || null;
+    } else if (old.stage === "won" || old.stage === "lost") {
+      // Re-opening a closed deal — clear close fields.
+      update.closedAt = null;
+      update.closeReason = null;
+      update.closeNote = null;
+    }
+
     await ctx.db
       .update(deals)
-      .set({ stage: parsedInput.stage })
+      .set(update)
       .where(
         and(
           eq(deals.id, parsedInput.id),
@@ -148,8 +167,34 @@ export const updateDealStageAction = workspaceActionClient
         from: old.stage,
         to: parsedInput.stage,
         title: old.title,
+        ...(isClosing && parsedInput.closeReason
+          ? { closeReason: parsedInput.closeReason }
+          : {}),
       },
     });
+
+    // Trigger workflow automations. Failures are swallowed inside the
+    // engine so they can't break the user-initiated stage change.
+    const triggerCtx = {
+      workspaceId: ctx.workspaceId,
+      triggeredObjectType: "deal" as const,
+      triggeredObjectId: parsedInput.id,
+      dealId: parsedInput.id,
+      vars: {
+        deal_title: old.title,
+        from_stage: old.stage,
+        to_stage: parsedInput.stage,
+      },
+    };
+    await fireTrigger("deal_stage_changed", triggerCtx, (cfg) => {
+      const wantedKind = (cfg as { stageKind?: string }).stageKind ?? "any";
+      if (wantedKind === "any") return true;
+      if (wantedKind === "won") return parsedInput.stage === "won";
+      if (wantedKind === "lost") return parsedInput.stage === "lost";
+      return parsedInput.stage !== "won" && parsedInput.stage !== "lost";
+    });
+    if (parsedInput.stage === "won") await fireTrigger("deal_won", triggerCtx);
+    if (parsedInput.stage === "lost") await fireTrigger("deal_lost", triggerCtx);
 
     revalidatePath("/deals");
     revalidatePath(`/deals/${parsedInput.id}`);
@@ -263,4 +308,136 @@ export const bulkUpdateDealStageAction = workspaceActionClient
     revalidatePath("/deals");
     revalidatePath("/deals/kanban");
     return { count: before.length };
+  });
+
+// --- Pipeline-stage drag (kanban) ---------------------------------------
+
+const updateDealStageByIdSchema = z.object({
+  id: z.uuid(),
+  stageId: z.uuid(),
+});
+
+// Maps the pipeline stage's "kind" onto the legacy enum so existing
+// queries / automations / analytics keep working. "open" preserves the
+// current enum stage when it's already open; otherwise we default to "new".
+function legacyStageFromKind(
+  kind: "open" | "won" | "lost",
+  current: DealStage,
+): DealStage {
+  if (kind === "won") return "won";
+  if (kind === "lost") return "lost";
+  if (current === "won" || current === "lost") return "qualified";
+  return current;
+}
+
+export const updateDealStageByIdAction = workspaceActionClient
+  .inputSchema(updateDealStageByIdSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const [old] = await ctx.db
+      .select({
+        id: deals.id,
+        stage: deals.stage,
+        stageId: deals.stageId,
+        title: deals.title,
+      })
+      .from(deals)
+      .where(
+        and(
+          eq(deals.id, parsedInput.id),
+          eq(deals.workspaceId, ctx.workspaceId),
+          isNull(deals.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!old) throw new ActionError("Deal not found");
+    if (old.stageId === parsedInput.stageId) return { id: parsedInput.id };
+
+    const [stage] = await ctx.db
+      .select({
+        id: pipelineStages.id,
+        pipelineId: pipelineStages.pipelineId,
+        kind: pipelineStages.kind,
+      })
+      .from(pipelineStages)
+      .where(
+        and(
+          eq(pipelineStages.id, parsedInput.stageId),
+          eq(pipelineStages.workspaceId, ctx.workspaceId),
+        ),
+      )
+      .limit(1);
+
+    if (!stage) throw new ActionError("Stage not found");
+
+    const newEnumStage = legacyStageFromKind(stage.kind, old.stage);
+    const isClosing = newEnumStage === "won" || newEnumStage === "lost";
+    const wasClosed = old.stage === "won" || old.stage === "lost";
+
+    const update: Record<string, unknown> = {
+      stage: newEnumStage,
+      stageId: stage.id,
+      pipelineId: stage.pipelineId,
+    };
+    if (isClosing && !wasClosed) {
+      update.closedAt = new Date();
+    } else if (!isClosing && wasClosed) {
+      update.closedAt = null;
+      update.closeReason = null;
+      update.closeNote = null;
+    }
+
+    await ctx.db
+      .update(deals)
+      .set(update)
+      .where(
+        and(
+          eq(deals.id, parsedInput.id),
+          eq(deals.workspaceId, ctx.workspaceId),
+        ),
+      );
+
+    await logActivity(ctx.db, {
+      workspaceId: ctx.workspaceId,
+      actorId: ctx.userId,
+      verb: "stage_changed",
+      objectType: "deal",
+      objectId: parsedInput.id,
+      metadata: {
+        from: old.stage,
+        to: newEnumStage,
+        title: old.title,
+        stageId: stage.id,
+      },
+    });
+
+    const triggerCtx = {
+      workspaceId: ctx.workspaceId,
+      triggeredObjectType: "deal" as const,
+      triggeredObjectId: parsedInput.id,
+      dealId: parsedInput.id,
+      vars: {
+        deal_title: old.title,
+        from_stage: old.stage,
+        to_stage: newEnumStage,
+      },
+    };
+    await fireTrigger("deal_stage_changed", triggerCtx, (cfg) => {
+      const wantedKind = (cfg as { stageKind?: string }).stageKind ?? "any";
+      if (wantedKind === "any") return true;
+      if (wantedKind === "won") return newEnumStage === "won";
+      if (wantedKind === "lost") return newEnumStage === "lost";
+      return newEnumStage !== "won" && newEnumStage !== "lost";
+    });
+    if (newEnumStage === "won" && old.stage !== "won") {
+      await fireTrigger("deal_won", triggerCtx);
+    }
+    if (newEnumStage === "lost" && old.stage !== "lost") {
+      await fireTrigger("deal_lost", triggerCtx);
+    }
+
+    revalidatePath("/deals");
+    revalidatePath("/deals/kanban");
+    revalidatePath(`/deals/${parsedInput.id}`);
+    return { id: parsedInput.id };
   });

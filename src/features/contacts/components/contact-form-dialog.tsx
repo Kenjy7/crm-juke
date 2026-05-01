@@ -43,8 +43,9 @@ import {
   contactFormSchema,
   type ContactFormValues,
 } from "@/features/contacts/schemas";
+import { CustomFieldsSection } from "@/features/custom-fields/components/custom-fields-section";
 import { COUNTRIES } from "@/lib/countries";
-import type { Contact } from "@/lib/db/schema";
+import type { Contact, CustomFieldDefinition } from "@/lib/db/schema";
 
 const NO_COUNTRY = "__none__";
 
@@ -52,6 +53,7 @@ type Props = {
   mode: "create" | "edit";
   contact?: Contact;
   companies: CompanyOption[];
+  customFieldDefinitions?: CustomFieldDefinition[];
   defaultCompanyId?: string | null;
   children?: React.ReactNode;
   open?: boolean;
@@ -70,6 +72,7 @@ const empty: ContactFormValues = {
   postalCode: "",
   addressLine1: "",
   addressLine2: "",
+  customFields: {},
 };
 
 function defaultsFromContact(c: Contact): ContactFormValues {
@@ -85,6 +88,7 @@ function defaultsFromContact(c: Contact): ContactFormValues {
     postalCode: c.postalCode ?? "",
     addressLine1: c.addressLine1 ?? "",
     addressLine2: c.addressLine2 ?? "",
+    customFields: (c.customFields as ContactFormValues["customFields"]) ?? {},
   };
 }
 
@@ -92,6 +96,7 @@ export function ContactFormDialog({
   mode,
   contact,
   companies,
+  customFieldDefinitions = [],
   defaultCompanyId,
   children,
   open: controlledOpen,
@@ -295,6 +300,24 @@ export function ContactFormDialog({
               </Field>
             </FieldGroup>
           </FieldSet>
+
+          {customFieldDefinitions.length > 0 && (
+            <FieldSet className="mt-4">
+              <FieldLegend>Custom fields</FieldLegend>
+              <CustomFieldsSection
+                definitions={customFieldDefinitions}
+                values={form.watch("customFields") ?? {}}
+                onChange={(key, value) => {
+                  const current = form.getValues("customFields") ?? {};
+                  form.setValue(
+                    "customFields",
+                    { ...current, [key]: value as never },
+                    { shouldDirty: true },
+                  );
+                }}
+              />
+            </FieldSet>
+          )}
 
           <DialogFooter className="mt-6">
             <Button

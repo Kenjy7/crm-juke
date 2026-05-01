@@ -19,8 +19,11 @@ import { BulkActionBar } from "@/features/bulk/bulk-action-bar";
 import { useSelection } from "@/features/bulk/use-selection";
 import { bulkSoftDeleteCompaniesAction } from "@/features/companies/actions";
 import { CompanyRowActions } from "@/features/companies/components/company-row-actions";
+import { TagList } from "@/features/tags/components/tag-badge";
 import { COUNTRY_NAMES } from "@/lib/countries";
 import type { Company } from "@/lib/db/schema";
+
+type TagInfo = { id: string; name: string; color: string };
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "2-digit",
@@ -28,7 +31,13 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
 });
 
-export function CompaniesTable({ companies }: { companies: Company[] }) {
+export function CompaniesTable({
+  companies,
+  tagsByCompany,
+}: {
+  companies: Company[];
+  tagsByCompany?: Map<string, TagInfo[]>;
+}) {
   const sel = useSelection();
   const allIds = companies.map((c) => c.id);
   const allChecked = allIds.length > 0 && allIds.every((id) => sel.has(id));
@@ -76,12 +85,21 @@ export function CompaniesTable({ companies }: { companies: Company[] }) {
                   />
                 </TableCell>
                 <TableCell className="font-medium">
-                  <Link
-                    href={`/companies/${c.id}`}
-                    className="hover:underline"
-                  >
-                    {c.name}
-                  </Link>
+                  <div className="flex flex-col gap-1">
+                    <Link
+                      href={`/companies/${c.id}`}
+                      className="hover:underline"
+                    >
+                      {c.name}
+                    </Link>
+                    {tagsByCompany && tagsByCompany.has(c.id) && (
+                      <TagList
+                        items={tagsByCompany.get(c.id) ?? []}
+                        size="xs"
+                        max={4}
+                      />
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {c.industry ? (

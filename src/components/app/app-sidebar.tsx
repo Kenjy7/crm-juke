@@ -4,10 +4,16 @@ import {
   BarChart3,
   Briefcase,
   Building2,
+  CalendarDays,
   CheckSquare,
+  Clock,
   FileText,
+  Inbox,
   KanbanSquare,
   LayoutDashboard,
+  Receipt,
+  RefreshCw,
+  Search,
   Settings,
   Users,
 } from "lucide-react";
@@ -23,15 +29,39 @@ import {
 import { NavLink } from "@/components/app/nav-link";
 import { UserMenu } from "@/components/app/user-menu";
 
-const WORKSPACE_NAV = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/companies", label: "Companies", icon: Building2 },
-  { href: "/contacts", label: "Contacts", icon: Users },
-  { href: "/deals", label: "Deals", icon: Briefcase },
-  { href: "/deals/kanban", label: "Pipeline", icon: KanbanSquare },
-  { href: "/quotes", label: "Quotes", icon: FileText },
-  { href: "/tasks", label: "Tasks", icon: CheckSquare },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+const NAV_GROUPS = [
+  {
+    label: "Daily",
+    items: [
+      { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/search", label: "Search", icon: Search },
+      { href: "/inbox", label: "Inbox", icon: Inbox },
+      { href: "/tasks", label: "Tasks", icon: CheckSquare },
+      { href: "/calendar", label: "Calendar", icon: CalendarDays },
+    ],
+  },
+  {
+    label: "CRM",
+    items: [
+      { href: "/companies", label: "Companies", icon: Building2 },
+      { href: "/contacts", label: "Contacts", icon: Users },
+      { href: "/deals", label: "Deals", icon: Briefcase },
+      { href: "/deals/kanban", label: "Pipeline", icon: KanbanSquare },
+    ],
+  },
+  {
+    label: "Sales",
+    items: [
+      { href: "/quotes", label: "Quotes", icon: FileText },
+      { href: "/invoices", label: "Invoices", icon: Receipt },
+      { href: "/recurring", label: "Recurring", icon: RefreshCw },
+      { href: "/time", label: "Time", icon: Clock },
+    ],
+  },
+  {
+    label: "Insights",
+    items: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }],
+  },
 ] as const;
 
 const ACCOUNT_NAV = [
@@ -62,14 +92,16 @@ export function AppSidebar({
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
-          <SidebarMenu>
-            {WORKSPACE_NAV.map((item) => (
-              <NavLink key={item.href} {...item} />
-            ))}
-          </SidebarMenu>
-        </SidebarGroup>
+        {NAV_GROUPS.map((group) => (
+          <SidebarGroup key={group.label}>
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarMenu>
+              {group.items.map((item) => (
+                <NavLink key={item.href} {...item} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        ))}
         <SidebarGroup className="mt-auto">
           <SidebarGroupLabel>Account</SidebarGroupLabel>
           <SidebarMenu>

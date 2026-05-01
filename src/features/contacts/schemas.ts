@@ -27,6 +27,10 @@ export const contactFormSchema = z.object({
   postalCode: optionalText(20),
   addressLine1: optionalText(200),
   addressLine2: optionalText(200),
+  customFields: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
 });
 
 export type ContactFormValues = z.output<typeof contactFormSchema>;

@@ -1,16 +1,37 @@
 import "server-only";
-import { aliasedTable, and, asc, desc, eq, isNull } from "drizzle-orm";
+import { aliasedTable, and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { companies, contacts, deals } from "@/lib/db/schema";
+import { companies, contacts, deals, tagAssignments } from "@/lib/db/schema";
 import type { DealStage } from "@/features/deals/schemas";
 
-export async function listDeals(opts: { stage?: DealStage } = {}) {
+export async function listDeals(
+  opts: { stage?: DealStage; tagIds?: string[] } = {},
+) {
   const user = await requireUser();
   const c = aliasedTable(contacts, "c");
 
-  return withRLS(user.id, (tx) =>
-    tx
+  return withRLS(user.id, (tx) => {
+    const filters = [isNull(deals.deletedAt)];
+    if (opts.stage) filters.push(eq(deals.stage, opts.stage));
+    if (opts.tagIds && opts.tagIds.length > 0) {
+      filters.push(
+        inArray(
+          deals.id,
+          tx
+            .select({ id: tagAssignments.entityId })
+            .from(tagAssignments)
+            .where(
+              and(
+                eq(tagAssignments.entity, "deal"),
+                inArray(tagAssignments.tagId, opts.tagIds),
+              ),
+            ),
+        ),
+      );
+    }
+
+    return tx
       .select({
         deal: deals,
         companyName: companies.name,
@@ -20,14 +41,9 @@ export async function listDeals(opts: { stage?: DealStage } = {}) {
       .from(deals)
       .leftJoin(companies, eq(companies.id, deals.companyId))
       .leftJoin(c, eq(c.id, deals.contactId))
-      .where(
-        and(
-          isNull(deals.deletedAt),
-          opts.stage ? eq(deals.stage, opts.stage) : undefined,
-        ),
-      )
-      .orderBy(desc(deals.updatedAt)),
-  );
+      .where(and(...filters))
+      .orderBy(desc(deals.updatedAt));
+  });
 }
 
 export type DealListItem = Awaited<ReturnType<typeof listDeals>>[number];

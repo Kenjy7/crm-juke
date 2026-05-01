@@ -7,18 +7,30 @@ import { companies, contacts, deals, tasks } from "@/lib/db/schema";
 export type TaskStatusFilter = "open" | "completed" | "all";
 
 export async function listTasks(
-  opts: { status?: TaskStatusFilter } = {},
+  opts: { status?: TaskStatusFilter; assigneeId?: string | null } = {},
 ) {
   const user = await requireUser();
   const c = aliasedTable(contacts, "c");
 
   const status = opts.status ?? "all";
-  const filter =
+  const statusFilter =
     status === "open"
       ? eq(tasks.completed, false)
       : status === "completed"
         ? eq(tasks.completed, true)
         : undefined;
+
+  const assigneeFilter =
+    opts.assigneeId === undefined
+      ? undefined
+      : opts.assigneeId === null
+        ? undefined
+        : eq(tasks.assigneeId, opts.assigneeId);
+
+  const filter =
+    statusFilter && assigneeFilter
+      ? and(statusFilter, assigneeFilter)
+      : (statusFilter ?? assigneeFilter);
 
   return withRLS(user.id, (tx) =>
     tx

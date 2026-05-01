@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import { companies, deals, quotes } from "@/lib/db/schema";
@@ -38,6 +38,21 @@ function buildMonthSeries(months: number): { key: string; label: string }[] {
   return series;
 }
 
+function buildForwardMonthSeries(
+  months: number,
+): { key: string; label: string }[] {
+  const series: { key: string; label: string }[] = [];
+  const now = new Date();
+  for (let i = 0; i < months; i++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    series.push({
+      key: monthKey(d),
+      label: d.toLocaleString("en-GB", { month: "short", year: "2-digit" }),
+    });
+  }
+  return series;
+}
+
 export type AnalyticsHeadline = {
   openPipelineCents: bigint;
   wonYtdCents: bigint;
@@ -54,6 +69,18 @@ export type AnalyticsData = {
   headline: AnalyticsHeadline;
   pipelineByStage: { stage: DealStage; count: number; valueCents: bigint }[];
   wonByMonth: { key: string; label: string; valueCents: bigint; count: number }[];
+  forecastByMonth: {
+    key: string;
+    label: string;
+    valueCents: bigint;
+    count: number;
+  }[];
+  closeReasons: {
+    reason: string;
+    won: number;
+    lost: number;
+    valueWonCents: bigint;
+  }[];
   quotesByStatus: { status: QuoteStatus; count: number; valueCents: bigint }[];
   topCustomers: {
     id: string;
@@ -70,10 +97,16 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
     const yearStart = startOfYear();
     const sixMonthsAgo = monthsAgo(11); // 12-month window inclusive of current
 
+    const forecastEnd = new Date(
+      Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 6, 0),
+    );
+
     const [
       pipelineRows,
       wonAllRows,
       wonRecentRows,
+      forecastRows,
+      closeReasonRows,
       quoteRows,
       topCustomerRows,
     ] = await Promise.all([
@@ -115,6 +148,39 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
             isNull(deals.deletedAt),
             eq(deals.stage, "won"),
             gte(deals.updatedAt, sixMonthsAgo),
+          ),
+        ),
+
+      // Open deals with an expected close date within the next 6 months —
+      // the forecast.
+      tx
+        .select({
+          valueCents: deals.valueCents,
+          expectedCloseDate: deals.expectedCloseDate,
+        })
+        .from(deals)
+        .where(
+          and(
+            isNull(deals.deletedAt),
+            inArray(deals.stage, ["new", "qualified", "proposal"]),
+            isNotNull(deals.expectedCloseDate),
+            lte(deals.expectedCloseDate, forecastEnd.toISOString().slice(0, 10)),
+          ),
+        ),
+
+      // Won/lost deals grouped by close reason — for the playbook.
+      tx
+        .select({
+          stage: deals.stage,
+          closeReason: deals.closeReason,
+          valueCents: deals.valueCents,
+        })
+        .from(deals)
+        .where(
+          and(
+            isNull(deals.deletedAt),
+            inArray(deals.stage, ["won", "lost"]),
+            isNotNull(deals.closeReason),
           ),
         ),
 
@@ -216,6 +282,50 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
       }
     }
 
+    // Forecast (next 6 months including current) ----------------------
+    const forecastSeries = buildForwardMonthSeries(6);
+    const forecastMap = new Map<
+      string,
+      { valueCents: bigint; count: number }
+    >();
+    for (const m of forecastSeries) {
+      forecastMap.set(m.key, { valueCents: 0n, count: 0 });
+    }
+    for (const row of forecastRows) {
+      if (!row.expectedCloseDate) continue;
+      const d = new Date(row.expectedCloseDate + "T00:00:00Z");
+      const key = monthKey(d);
+      const bucket = forecastMap.get(key);
+      if (bucket) {
+        bucket.valueCents += row.valueCents;
+        bucket.count += 1;
+      }
+    }
+
+    // Close reasons aggregation -----------------------------------------
+    const reasonMap = new Map<
+      string,
+      { won: number; lost: number; valueWonCents: bigint }
+    >();
+    for (const row of closeReasonRows) {
+      const reason = row.closeReason ?? "Unknown";
+      const bucket = reasonMap.get(reason) ?? {
+        won: 0,
+        lost: 0,
+        valueWonCents: 0n,
+      };
+      if (row.stage === "won") {
+        bucket.won += 1;
+        bucket.valueWonCents += row.valueCents;
+      } else if (row.stage === "lost") {
+        bucket.lost += 1;
+      }
+      reasonMap.set(reason, bucket);
+    }
+    const closeReasons = [...reasonMap.entries()]
+      .map(([reason, b]) => ({ reason, ...b }))
+      .sort((a, b) => b.won + b.lost - (a.won + a.lost));
+
     // Pick the dominant deal currency (first row, fallback EUR).
     const currency = "EUR";
 
@@ -242,6 +352,13 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
         valueCents: monthMap.get(m.key)!.valueCents,
         count: monthMap.get(m.key)!.count,
       })),
+      forecastByMonth: forecastSeries.map((m) => ({
+        key: m.key,
+        label: m.label,
+        valueCents: forecastMap.get(m.key)!.valueCents,
+        count: forecastMap.get(m.key)!.count,
+      })),
+      closeReasons,
       quotesByStatus: quoteRows.map((r) => ({
         status: r.status,
         count: r.count,

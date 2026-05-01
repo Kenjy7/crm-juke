@@ -42,6 +42,9 @@ export const issuerSettingsSchema = z.object({
   ]),
   defaultVatRate: ratePct,
   quoteFooterNote: z.string().trim().max(2000),
+  peppolEnabled: z.boolean(),
+  peppolEndpointId: z.string().trim().max(200),
+  peppolEndpointScheme: z.string().trim().max(40),
 });
 
 export type IssuerSettingsValues = z.output<typeof issuerSettingsSchema>;

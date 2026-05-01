@@ -15,6 +15,7 @@ import {
 import type { CompanyOption } from "@/features/companies/components/company-combobox";
 import type { ContactSelectOption } from "@/features/contacts/queries";
 import type { DealSelectOption } from "@/features/deals/queries";
+import type { MemberSelectOption } from "@/features/members/queries";
 import { deleteTaskAction } from "@/features/tasks/actions";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { Task } from "@/lib/db/schema";
@@ -24,11 +25,13 @@ export function TaskRowActions({
   companies,
   contacts,
   deals,
+  members,
 }: {
   task: Task;
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
   deals: DealSelectOption[];
+  members: MemberSelectOption[];
 }) {
   const [editOpen, setEditOpen] = useState(false);
 
@@ -75,6 +78,7 @@ export function TaskRowActions({
         companies={companies}
         contacts={contacts}
         deals={deals}
+        members={members}
         open={editOpen}
         onOpenChange={setEditOpen}
       />

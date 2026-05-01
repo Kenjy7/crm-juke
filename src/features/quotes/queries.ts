@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
-import { withRLS } from "@/lib/db";
+import { db, withRLS } from "@/lib/db";
 import {
   companies,
   contacts,
@@ -102,6 +102,63 @@ export async function getQuote(id: string) {
 
 export type QuoteWithRelations = NonNullable<
   Awaited<ReturnType<typeof getQuote>>
+>;
+
+// Public lookup by share token — bypasses RLS because the token IS the auth.
+// Returns null if token is unknown, quote is soft-deleted, or token is empty.
+export async function getQuoteByPublicToken(token: string) {
+  if (!token || token.length < 16) return null;
+
+  const [quote] = await db
+    .select()
+    .from(quotes)
+    .where(and(eq(quotes.publicToken, token), isNull(quotes.deletedAt)))
+    .limit(1);
+
+  if (!quote) return null;
+
+  const [lines, company, contact, workspace] = await Promise.all([
+    db
+      .select()
+      .from(quoteLines)
+      .where(eq(quoteLines.quoteId, quote.id))
+      .orderBy(asc(quoteLines.position)),
+    quote.companyId
+      ? db
+          .select()
+          .from(companies)
+          .where(eq(companies.id, quote.companyId))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+    quote.contactId
+      ? db
+          .select()
+          .from(contacts)
+          .where(eq(contacts.id, quote.contactId))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+    db
+      .select()
+      .from(workspaces)
+      .where(eq(workspaces.id, quote.workspaceId))
+      .limit(1)
+      .then((r) => r[0] ?? null),
+  ]);
+
+  return {
+    ...quote,
+    lines,
+    company,
+    contact,
+    deal: null,
+    workspace,
+  };
+}
+
+export type PublicQuote = NonNullable<
+  Awaited<ReturnType<typeof getQuoteByPublicToken>>
 >;
 
 export async function getNextQuoteNumber() {

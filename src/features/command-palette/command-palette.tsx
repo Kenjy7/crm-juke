@@ -8,6 +8,7 @@ import {
   FileText,
   KanbanSquare,
   LayoutDashboard,
+  Receipt,
   Settings,
   Users,
 } from "lucide-react";
@@ -37,6 +38,7 @@ const NAV = [
   { href: "/deals", label: "Deals", icon: Briefcase },
   { href: "/deals/kanban", label: "Pipeline", icon: KanbanSquare },
   { href: "/quotes", label: "Quotes", icon: FileText },
+  { href: "/invoices", label: "Invoices", icon: Receipt },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/settings/workspace", label: "Settings", icon: Settings },
@@ -205,6 +207,29 @@ export function CommandPalette({
                     {q.companyName && (
                       <span className="text-muted-foreground ml-2 truncate">
                         {q.companyName}
+                      </span>
+                    )}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </>
+          )}
+
+          {index.invoices.length > 0 && (
+            <>
+              <CommandSeparator />
+              <CommandGroup heading="Invoices">
+                {index.invoices.map((i) => (
+                  <CommandItem
+                    key={i.id}
+                    value={`invoice ${i.number} ${i.title ?? ""} ${i.companyName ?? ""}`}
+                    onSelect={() => go(`/invoices/${i.id}`)}
+                  >
+                    <Receipt className="size-4" />
+                    <span className="font-mono">{i.number}</span>
+                    {i.companyName && (
+                      <span className="text-muted-foreground ml-2 truncate">
+                        {i.companyName}
                       </span>
                     )}
                   </CommandItem>

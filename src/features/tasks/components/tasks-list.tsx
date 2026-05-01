@@ -10,6 +10,7 @@ import {
 import type { CompanyOption } from "@/features/companies/components/company-combobox";
 import type { ContactSelectOption } from "@/features/contacts/queries";
 import type { DealSelectOption } from "@/features/deals/queries";
+import type { MemberSelectOption } from "@/features/members/queries";
 import { TaskRowActions } from "@/features/tasks/components/task-row-actions";
 import { TaskToggle } from "@/features/tasks/components/task-toggle";
 import type { TaskListItem } from "@/features/tasks/queries";
@@ -21,14 +22,18 @@ export function TasksList({
   companies,
   contacts,
   deals,
+  members,
 }: {
   rows: TaskListItem[];
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
   deals: DealSelectOption[];
+  members: MemberSelectOption[];
 }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+
+  const memberMap = new Map(members.map((m) => [m.id, m.label]));
 
   return (
     <div className="rounded-lg border">
@@ -38,6 +43,7 @@ export function TasksList({
             <TableHead className="w-10" />
             <TableHead>Title</TableHead>
             <TableHead>Linked to</TableHead>
+            <TableHead>Assignee</TableHead>
             <TableHead>Due</TableHead>
             <TableHead className="w-12" />
           </TableRow>
@@ -108,6 +114,11 @@ export function TasksList({
                       "—"
                     )}
                   </TableCell>
+                  <TableCell className="text-muted-foreground text-sm">
+                    {task.assigneeId
+                      ? (memberMap.get(task.assigneeId) ?? "—")
+                      : "—"}
+                  </TableCell>
                   <TableCell
                     className={cn(
                       "text-muted-foreground text-sm",
@@ -122,6 +133,7 @@ export function TasksList({
                       companies={companies}
                       contacts={contacts}
                       deals={deals}
+                      members={members}
                     />
                   </TableCell>
                 </TableRow>

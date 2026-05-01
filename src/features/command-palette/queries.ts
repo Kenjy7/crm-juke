@@ -2,17 +2,20 @@ import "server-only";
 import { listCompaniesForSelect } from "@/features/companies/queries";
 import { listContactsForSelect } from "@/features/contacts/queries";
 import { listDealsForSelect } from "@/features/deals/queries";
+import { listInvoices } from "@/features/invoices/queries";
 import { listQuotes } from "@/features/quotes/queries";
 import { listTasksForSelect } from "@/features/tasks/queries";
 
 export async function loadCommandIndex() {
-  const [companies, contacts, deals, tasks, quotes] = await Promise.all([
-    listCompaniesForSelect(),
-    listContactsForSelect(),
-    listDealsForSelect(),
-    listTasksForSelect(),
-    listQuotes(),
-  ]);
+  const [companies, contacts, deals, tasks, quotes, invoices] =
+    await Promise.all([
+      listCompaniesForSelect(),
+      listContactsForSelect(),
+      listDealsForSelect(),
+      listTasksForSelect(),
+      listQuotes(),
+      listInvoices(),
+    ]);
 
   return {
     companies: companies.map((c) => ({ id: c.id, name: c.name })),
@@ -31,6 +34,12 @@ export async function loadCommandIndex() {
       number: q.number,
       title: q.title,
       companyName: q.companyName,
+    })),
+    invoices: invoices.map((i) => ({
+      id: i.id,
+      number: i.number,
+      title: i.title,
+      companyName: i.companyName,
     })),
   };
 }

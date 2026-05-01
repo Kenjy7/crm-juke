@@ -46,6 +46,15 @@ export const workspaceActionClient = authActionClient.use(
 
       if (!membership) throw new ActionError("No workspace found");
 
+      // Viewers are read-only — block every action wrapped in this client.
+      // This is intentionally blanket: anything that goes through
+      // workspaceActionClient is a mutation by convention.
+      if (membership.role === "viewer") {
+        throw new ActionError(
+          "Your role is read-only. Ask an admin to upgrade you to make changes.",
+        );
+      }
+
       return next({
         ctx: {
           ...ctx,

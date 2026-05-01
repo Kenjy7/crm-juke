@@ -13,6 +13,10 @@ export const companyFormSchema = z.object({
   addressLine1: optionalText(200),
   addressLine2: optionalText(200),
   notes: z.string().trim().max(2000),
+  customFields: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
 });
 
 export type CompanyFormValues = z.output<typeof companyFormSchema>;

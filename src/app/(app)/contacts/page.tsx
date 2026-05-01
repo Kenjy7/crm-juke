@@ -1,10 +1,13 @@
 import { Plus, Users } from "lucide-react";
+import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
+import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { listCompaniesForSelect } from "@/features/companies/queries";
 import { ContactFormDialog } from "@/features/contacts/components/contact-form-dialog";
 import { ContactsFilter } from "@/features/contacts/components/contacts-filter";
 import { ContactsTable } from "@/features/contacts/components/contacts-table";
 import { listContacts } from "@/features/contacts/queries";
+import { listDefinitionsFor } from "@/features/custom-fields/queries";
 
 export default async function ContactsPage({
   searchParams,
@@ -14,35 +17,35 @@ export default async function ContactsPage({
   const params = await searchParams;
   const companyId = params.company || null;
 
-  const [allRows, rows, companies] = await Promise.all([
+  const [allRows, rows, companies, customFieldDefinitions] = await Promise.all([
     listContacts(),
     companyId ? listContacts({ companyId }) : Promise.resolve(null),
     listCompaniesForSelect(),
+    listDefinitionsFor("contact"),
   ]);
 
   const visibleRows = rows ?? allRows;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Contacts</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {visibleRows.length}{" "}
-            {visibleRows.length === 1 ? "contact" : "contacts"}
-            {companyId
-              ? " at the selected company"
-              : ` in your workspace`}
-            .
-          </p>
-        </div>
-        <ContactFormDialog mode="create" companies={companies}>
-          <Button>
-            <Plus className="size-4" />
-            New contact
-          </Button>
-        </ContactFormDialog>
-      </div>
+      <PageHeader
+        title="Contacts"
+        description={`${visibleRows.length} ${
+          visibleRows.length === 1 ? "contact" : "contacts"
+        }${companyId ? " at the selected company" : " in your workspace"}.`}
+        actions={
+          <ContactFormDialog
+            mode="create"
+            companies={companies}
+            customFieldDefinitions={customFieldDefinitions}
+          >
+            <Button>
+              <Plus className="size-4" />
+              New contact
+            </Button>
+          </ContactFormDialog>
+        }
+      />
 
       {companies.length > 0 && (
         <ContactsFilter
@@ -52,27 +55,25 @@ export default async function ContactsPage({
       )}
 
       {allRows.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
-          <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
-            <Users className="size-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-medium">No contacts yet</h2>
-            <p className="text-muted-foreground text-sm">
-              Add the people you work with at your client companies.
-            </p>
-          </div>
-          <ContactFormDialog mode="create" companies={companies}>
-            <Button variant="outline">
-              <Plus className="size-4" />
-              Add your first contact
-            </Button>
-          </ContactFormDialog>
-        </div>
+        <EmptyState
+          icon={Users}
+          title="No contacts yet"
+          description="Add the people you work with at your client companies."
+          action={
+            <ContactFormDialog
+            mode="create"
+            companies={companies}
+            customFieldDefinitions={customFieldDefinitions}
+          >
+              <Button variant="outline">
+                <Plus className="size-4" />
+                Add your first contact
+              </Button>
+            </ContactFormDialog>
+          }
+        />
       ) : visibleRows.length === 0 ? (
-        <p className="text-muted-foreground rounded-lg border border-dashed py-12 text-center text-sm">
-          No contacts at this company.
-        </p>
+        <EmptyStateInline title="No contacts at this company." />
       ) : (
         <ContactsTable rows={visibleRows} companies={companies} />
       )}

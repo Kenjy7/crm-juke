@@ -9,12 +9,25 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityTimeline } from "@/features/activity/components/activity-timeline";
 import { listActivitiesFor } from "@/features/activity/queries";
 import { RecordSummaryPanel } from "@/features/ai/components/record-summary-panel";
+import { CompanyEnrichButton } from "@/features/companies/components/enrich-button";
 import { CompanyFormDialog } from "@/features/companies/components/company-form-dialog";
 import { PeppolStatus } from "@/features/companies/components/peppol-status";
+import { CompanyPortalButton } from "@/features/companies/components/portal-button";
 import { getCompany } from "@/features/companies/queries";
+import { env } from "@/env";
+import { CustomFieldsDisplay } from "@/features/custom-fields/components/custom-fields-section";
+import { listDefinitionsFor } from "@/features/custom-fields/queries";
+import { AttachmentsCard } from "@/features/attachments/components/attachments-card";
+import { listAttachmentsFor } from "@/features/attachments/queries";
+import { isStorageConfigured } from "@/lib/supabase/admin";
+import { MeetingsList } from "@/features/meetings/components/meetings-list";
+import { listMeetingsFor } from "@/features/meetings/queries";
+import { EntityTags } from "@/features/tags/components/entity-tags";
+import { isApolloConfigured } from "@/lib/apollo";
 import { NotesSection } from "@/features/notes/components/notes-section";
 import { listNotesFor } from "@/features/notes/queries";
 import { isAiConfigured } from "@/lib/ai/client";
@@ -29,10 +42,14 @@ export default async function CompanyDetailPage({
   const company = await getCompany(id);
   if (!company) notFound();
 
-  const [notes, activities] = await Promise.all([
-    listNotesFor("company", company.id),
-    listActivitiesFor("company", company.id),
-  ]);
+  const [notes, activities, customFieldDefinitions, attachments, meetings] =
+    await Promise.all([
+      listNotesFor("company", company.id),
+      listActivitiesFor("company", company.id),
+      listDefinitionsFor("company"),
+      listAttachmentsFor("company", company.id),
+      listMeetingsFor({ companyId: company.id }),
+    ]);
 
   const addressLines = [
     company.addressLine1,
@@ -54,7 +71,7 @@ export default async function CompanyDetailPage({
           All companies
         </Button>
         <div className="flex items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0 flex-1">
             <h1 className="text-3xl font-semibold tracking-tight">
               {company.name}
             </h1>
@@ -80,82 +97,147 @@ export default async function CompanyDetailPage({
                 </a>
               )}
             </div>
+            <div className="mt-2">
+              <EntityTags entity="company" entityId={company.id} />
+            </div>
           </div>
-          <CompanyFormDialog mode="edit" company={company}>
-            <Button variant="outline">
-              <Pencil className="size-4" />
-              Edit
-            </Button>
-          </CompanyFormDialog>
+          <div className="flex flex-wrap items-center gap-2">
+            <CompanyPortalButton
+              companyId={company.id}
+              initialToken={company.portalToken}
+              baseUrl={env.NEXT_PUBLIC_APP_URL}
+            />
+            <CompanyEnrichButton
+              companyId={company.id}
+              apolloConfigured={isApolloConfigured()}
+            />
+            <CompanyFormDialog
+              mode="edit"
+              company={company}
+              customFieldDefinitions={customFieldDefinitions}
+            >
+              <Button variant="outline">
+                <Pencil className="size-4" />
+                Edit
+              </Button>
+            </CompanyFormDialog>
+          </div>
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Details</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <DetailRow label="VAT" value={company.vatNumber} />
-            <DetailRow label="Industry" value={company.industry} />
-            <DetailRow label="Website" value={company.website} />
-          </CardContent>
-        </Card>
+      <Tabs defaultValue="overview">
+        <TabsList variant="line">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="meetings">
+            Meetings {meetings.length > 0 && `(${meetings.length})`}
+          </TabsTrigger>
+          <TabsTrigger value="files">
+            Files {attachments.length > 0 && `(${attachments.length})`}
+          </TabsTrigger>
+          <TabsTrigger value="notes">
+            Notes {notes.length > 0 && `(${notes.length})`}
+          </TabsTrigger>
+          <TabsTrigger value="activity">Activity</TabsTrigger>
+        </TabsList>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Address</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            {addressLines.length > 0 ? (
-              <address className="text-muted-foreground not-italic">
-                {addressLines.map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
-              </address>
-            ) : (
-              <p className="text-muted-foreground">No address on file.</p>
+        <TabsContent value="overview" className="mt-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Details</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <DetailRow label="VAT" value={company.vatNumber} />
+                <DetailRow label="Industry" value={company.industry} />
+                <DetailRow label="Website" value={company.website} />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Address</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm">
+                {addressLines.length > 0 ? (
+                  <address className="text-muted-foreground not-italic">
+                    {addressLines.map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </address>
+                ) : (
+                  <p className="text-muted-foreground">No address on file.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <div className="md:col-span-2">
+              <PeppolStatus company={company} />
+            </div>
+
+            {customFieldDefinitions.length > 0 && (
+              <Card className="md:col-span-2">
+                <CardHeader>
+                  <CardTitle className="text-base">Custom fields</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <CustomFieldsDisplay
+                    definitions={customFieldDefinitions}
+                    values={
+                      (company.customFields as Record<string, unknown>) ?? {}
+                    }
+                  />
+                </CardContent>
+              </Card>
             )}
-          </CardContent>
-        </Card>
 
-        <div className="md:col-span-2">
-          <PeppolStatus company={company} />
-        </div>
+            <div className="md:col-span-2">
+              <RecordSummaryPanel
+                type="company"
+                id={company.id}
+                configured={isAiConfigured()}
+              />
+            </div>
 
-        <div className="md:col-span-2">
-          <RecordSummaryPanel
-            type="company"
-            id={company.id}
-            configured={isAiConfigured()}
+            {company.notes && (
+              <Card className="md:col-span-2">
+                <CardHeader>
+                  <CardTitle className="text-base">Description</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-muted-foreground whitespace-pre-wrap text-sm">
+                    {company.notes}
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="meetings" className="mt-4">
+          <MeetingsList meetings={meetings} />
+        </TabsContent>
+
+        <TabsContent value="files" className="mt-4">
+          <AttachmentsCard
+            entity="company"
+            entityId={company.id}
+            attachments={attachments}
+            storageConfigured={isStorageConfigured()}
           />
-        </div>
+        </TabsContent>
 
-        {company.notes && (
-          <Card className="md:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">Description</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground whitespace-pre-wrap text-sm">
-                {company.notes}
-              </p>
-            </CardContent>
-          </Card>
-        )}
-
-        <div className="md:col-span-2">
+        <TabsContent value="notes" className="mt-4">
           <NotesSection
             relatedType="company"
             relatedId={company.id}
             notes={notes}
           />
-        </div>
+        </TabsContent>
 
-        <div className="md:col-span-2">
+        <TabsContent value="activity" className="mt-4">
           <ActivityTimeline activities={activities} />
-        </div>
-      </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

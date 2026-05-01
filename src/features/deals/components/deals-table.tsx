@@ -33,6 +33,9 @@ import {
   STAGE_LABELS,
   StageBadge,
 } from "@/features/deals/components/stage-badge";
+import { TagList } from "@/features/tags/components/tag-badge";
+
+type TagInfo = { id: string; name: string; color: string };
 import type { DealListItem } from "@/features/deals/queries";
 import { DEAL_STAGES, type DealStage } from "@/features/deals/schemas";
 import { formatCents, formatDate, formatDateString } from "@/lib/format";
@@ -46,10 +49,12 @@ export function DealsTable({
   rows,
   companies,
   contacts,
+  tagsByDeal,
 }: {
   rows: DealListItem[];
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
+  tagsByDeal?: Map<string, TagInfo[]>;
 }) {
   const sel = useSelection();
   const allIds = rows.map((r) => r.deal.id);
@@ -114,12 +119,21 @@ export function DealsTable({
                     />
                   </TableCell>
                   <TableCell className="font-medium">
-                    <Link
-                      href={`/deals/${d.id}`}
-                      className="hover:underline"
-                    >
-                      {d.title}
-                    </Link>
+                    <div className="flex flex-col gap-1">
+                      <Link
+                        href={`/deals/${d.id}`}
+                        className="hover:underline"
+                      >
+                        {d.title}
+                      </Link>
+                      {tagsByDeal && tagsByDeal.has(d.id) && (
+                        <TagList
+                          items={tagsByDeal.get(d.id) ?? []}
+                          size="xs"
+                          max={4}
+                        />
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <StageBadge stage={d.stage} />

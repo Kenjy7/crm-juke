@@ -42,14 +42,16 @@ import {
   companyFormSchema,
   type CompanyFormValues,
 } from "@/features/companies/schemas";
+import { CustomFieldsSection } from "@/features/custom-fields/components/custom-fields-section";
 import { COUNTRIES } from "@/lib/countries";
-import type { Company } from "@/lib/db/schema";
+import type { Company, CustomFieldDefinition } from "@/lib/db/schema";
 
 const NO_COUNTRY = "__none__";
 
 type Props = {
   mode: "create" | "edit";
   company?: Company;
+  customFieldDefinitions?: CustomFieldDefinition[];
   children?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -66,6 +68,7 @@ const emptyDefaults: CompanyFormValues = {
   addressLine1: "",
   addressLine2: "",
   notes: "",
+  customFields: {},
 };
 
 function defaultsFromCompany(c: Company): CompanyFormValues {
@@ -80,12 +83,14 @@ function defaultsFromCompany(c: Company): CompanyFormValues {
     addressLine1: c.addressLine1 ?? "",
     addressLine2: c.addressLine2 ?? "",
     notes: c.notes ?? "",
+    customFields: (c.customFields as CompanyFormValues["customFields"]) ?? {},
   };
 }
 
 export function CompanyFormDialog({
   mode,
   company,
+  customFieldDefinitions = [],
   children,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
@@ -280,6 +285,24 @@ export function CompanyFormDialog({
               </Field>
             </FieldGroup>
           </FieldSet>
+
+          {customFieldDefinitions.length > 0 && (
+            <FieldSet className="mt-6">
+              <FieldLegend variant="label">Custom fields</FieldLegend>
+              <CustomFieldsSection
+                definitions={customFieldDefinitions}
+                values={form.watch("customFields") ?? {}}
+                onChange={(key, value) => {
+                  const current = form.getValues("customFields") ?? {};
+                  form.setValue(
+                    "customFields",
+                    { ...current, [key]: value as never },
+                    { shouldDirty: true },
+                  );
+                }}
+              />
+            </FieldSet>
+          )}
 
           <DialogFooter className="mt-6">
             <Button

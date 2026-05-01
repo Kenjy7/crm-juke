@@ -1,8 +1,11 @@
 import { Briefcase, Plus } from "lucide-react";
+import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs } from "@/components/app/filter-tabs";
+import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { listCompaniesForSelect } from "@/features/companies/queries";
 import { listContactsForSelect } from "@/features/contacts/queries";
+import { listDefinitionsFor } from "@/features/custom-fields/queries";
 import { DealFormDialog } from "@/features/deals/components/deal-form-dialog";
 import { DealsTable } from "@/features/deals/components/deals-table";
 import { STAGE_LABELS } from "@/features/deals/components/stage-badge";
@@ -10,30 +13,61 @@ import { listDeals } from "@/features/deals/queries";
 import { DEAL_STAGES, type DealStage } from "@/features/deals/schemas";
 import { SavedViewsMenu } from "@/features/saved-views/components/saved-views-menu";
 import { listSavedViewsFor } from "@/features/saved-views/queries";
+import { TagFilter } from "@/features/tags/components/tag-filter";
+import { getTagsForBulk, listTags } from "@/features/tags/queries";
 import { formatCents } from "@/lib/format";
 
 const STAGE_SET = new Set<string>(DEAL_STAGES);
 const isStage = (v: string | undefined): v is DealStage =>
   !!v && STAGE_SET.has(v);
 
+function parseTagIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+}
+
 export default async function DealsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ stage?: string }>;
+  searchParams: Promise<{ stage?: string; tags?: string }>;
 }) {
   const params = await searchParams;
   const stage = isStage(params.stage) ? params.stage : null;
+  const tagIds = parseTagIds(params.tags);
+  const hasTagFilter = tagIds.length > 0;
 
-  const [allRows, filteredRows, companies, contacts, savedViews] =
-    await Promise.all([
-      listDeals(),
-      stage ? listDeals({ stage }) : Promise.resolve(null),
-      listCompaniesForSelect(),
-      listContactsForSelect(),
-      listSavedViewsFor("deal"),
-    ]);
+  const [
+    allRows,
+    filteredRows,
+    companies,
+    contacts,
+    savedViews,
+    allTags,
+    customFieldDefinitions,
+  ] = await Promise.all([
+    listDeals(),
+    stage || hasTagFilter
+      ? listDeals({
+          stage: stage ?? undefined,
+          tagIds: hasTagFilter ? tagIds : undefined,
+        })
+      : Promise.resolve(null),
+    listCompaniesForSelect(),
+    listContactsForSelect(),
+    listSavedViewsFor("deal"),
+    listTags(),
+    listDefinitionsFor("deal"),
+  ]);
 
   const rows = filteredRows ?? allRows;
+
+  const tagsByDeal = await getTagsForBulk(
+    "deal",
+    rows.map((r) => r.deal.id),
+  );
 
   const counts = DEAL_STAGES.reduce<Record<DealStage, number>>(
     (acc, s) => {
@@ -48,30 +82,37 @@ export default async function DealsPage({
     0n,
   );
 
+  const tagSuffix = hasTagFilter
+    ? `?tags=${tagIds.join(",")}`
+    : "";
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Deals</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
+      <PageHeader
+        title="Deals"
+        description={
+          <>
             {rows.length} {rows.length === 1 ? "deal" : "deals"} ·{" "}
             <span className="font-mono tabular-nums">
               {formatCents(totalCents)}
             </span>{" "}
             {stage ? `in ${STAGE_LABELS[stage]}` : "total pipeline"}
-          </p>
-        </div>
-        <DealFormDialog
-          mode="create"
-          companies={companies}
-          contacts={contacts}
-        >
-          <Button>
-            <Plus className="size-4" />
-            New deal
-          </Button>
-        </DealFormDialog>
-      </div>
+          </>
+        }
+        actions={
+          <DealFormDialog
+            mode="create"
+            companies={companies}
+            contacts={contacts}
+            customFieldDefinitions={customFieldDefinitions}
+          >
+            <Button>
+              <Plus className="size-4" />
+              New deal
+            </Button>
+          </DealFormDialog>
+        }
+      />
 
       {allRows.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,13 +122,15 @@ export default async function DealsPage({
               {
                 value: null,
                 label: "All",
-                href: "/deals",
+                href: `/deals${tagSuffix}`,
                 count: allRows.length,
               },
               ...DEAL_STAGES.map((s) => ({
                 value: s,
                 label: STAGE_LABELS[s],
-                href: `/deals?stage=${s}`,
+                href: `/deals?stage=${s}${
+                  hasTagFilter ? `&tags=${tagIds.join(",")}` : ""
+                }`,
                 count: counts[s],
               })),
             ]}
@@ -100,34 +143,45 @@ export default async function DealsPage({
         </div>
       )}
 
+      {allTags.length > 0 && (
+        <TagFilter tags={allTags} selectedIds={tagIds} />
+      )}
+
       {allRows.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
-          <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
-            <Briefcase className="size-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-medium">No deals yet</h2>
-            <p className="text-muted-foreground text-sm">
-              Track opportunities through your sales pipeline.
-            </p>
-          </div>
-          <DealFormDialog
-            mode="create"
-            companies={companies}
-            contacts={contacts}
-          >
-            <Button variant="outline">
-              <Plus className="size-4" />
-              Add your first deal
-            </Button>
-          </DealFormDialog>
-        </div>
+        <EmptyState
+          icon={Briefcase}
+          title="No deals yet"
+          description="Track opportunities through your sales pipeline."
+          action={
+            <DealFormDialog
+              mode="create"
+              companies={companies}
+              contacts={contacts}
+            >
+              <Button variant="outline">
+                <Plus className="size-4" />
+                Add your first deal
+              </Button>
+            </DealFormDialog>
+          }
+        />
       ) : rows.length === 0 ? (
-        <p className="text-muted-foreground rounded-lg border border-dashed py-12 text-center text-sm">
-          No deals in this stage.
-        </p>
+        <EmptyStateInline
+          title={
+            hasTagFilter && stage
+              ? "No deals match this filter."
+              : hasTagFilter
+                ? "No deals match these tags."
+                : "No deals in this stage."
+          }
+        />
       ) : (
-        <DealsTable rows={rows} companies={companies} contacts={contacts} />
+        <DealsTable
+          rows={rows}
+          companies={companies}
+          contacts={contacts}
+          tagsByDeal={tagsByDeal}
+        />
       )}
     </div>
   );

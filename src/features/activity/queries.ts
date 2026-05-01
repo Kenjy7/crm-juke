@@ -10,7 +10,8 @@ export type ActivityObjectType =
   | "deal"
   | "task"
   | "note"
-  | "quote";
+  | "quote"
+  | "invoice";
 
 export async function listActivitiesFor(
   objectType: ActivityObjectType,

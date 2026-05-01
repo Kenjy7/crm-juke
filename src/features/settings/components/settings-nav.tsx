@@ -4,39 +4,78 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-const TABS = [
-  { href: "/settings/workspace", label: "Workspace" },
-  { href: "/settings/issuer", label: "Issuer" },
-  { href: "/settings/profile", label: "Profile" },
-  { href: "/settings/data", label: "Data" },
-  { href: "/settings/trash", label: "Trash" },
+const SECTIONS = [
+  {
+    label: "General",
+    items: [
+      { href: "/settings/workspace", label: "Workspace" },
+      { href: "/settings/issuer", label: "Issuer" },
+      { href: "/settings/profile", label: "Profile" },
+    ],
+  },
+  {
+    label: "Records",
+    items: [
+      { href: "/settings/pipelines", label: "Pipelines" },
+      { href: "/settings/custom-fields", label: "Custom fields" },
+      { href: "/settings/tags", label: "Tags" },
+      { href: "/settings/dedup", label: "Find duplicates" },
+    ],
+  },
+  {
+    label: "Automation",
+    items: [
+      { href: "/settings/automations", label: "Automations" },
+      { href: "/settings/forms", label: "Lead forms" },
+    ],
+  },
+  {
+    label: "Developer",
+    items: [
+      { href: "/settings/api", label: "API" },
+      { href: "/settings/webhooks", label: "Webhooks" },
+    ],
+  },
+  {
+    label: "Maintenance",
+    items: [
+      { href: "/settings/data", label: "Import / Export" },
+      { href: "/settings/trash", label: "Trash" },
+    ],
+  },
 ] as const;
 
 export function SettingsNav() {
   const pathname = usePathname();
 
   return (
-    <div className="border-border/60 flex gap-1 border-b">
-      {TABS.map((tab) => {
-        const active = pathname === tab.href;
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            className={cn(
-              "relative -mb-px px-3 py-2 text-sm font-medium transition-colors",
-              active
-                ? "text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
-            {active && (
-              <span className="bg-foreground absolute right-0 bottom-0 left-0 h-0.5 rounded-full" />
-            )}
-          </Link>
-        );
-      })}
-    </div>
+    <nav className="flex flex-col gap-5">
+      {SECTIONS.map((section) => (
+        <div key={section.label}>
+          <p className="text-muted-foreground mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider">
+            {section.label}
+          </p>
+          <div className="flex flex-col">
+            {section.items.map((item) => {
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "rounded-md px-2 py-1.5 text-sm transition-colors",
+                    active
+                      ? "bg-accent text-foreground font-medium"
+                      : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
   );
 }

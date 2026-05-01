@@ -23,6 +23,13 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -33,13 +40,17 @@ import { ContactCombobox } from "@/features/contacts/components/contact-combobox
 import type { ContactSelectOption } from "@/features/contacts/queries";
 import { DealCombobox } from "@/features/deals/components/deal-combobox";
 import type { DealSelectOption } from "@/features/deals/queries";
+import { MemberCombobox } from "@/features/members/components/member-combobox";
+import type { MemberSelectOption } from "@/features/members/queries";
 import {
   createTaskAction,
   updateTaskAction,
 } from "@/features/tasks/actions";
 import {
+  TASK_RECURRENCES,
   taskFormSchema,
   type TaskFormValues,
+  type TaskRecurrence,
   type TaskRelatedType,
 } from "@/features/tasks/schemas";
 import type { Task } from "@/lib/db/schema";
@@ -50,16 +61,26 @@ type Props = {
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
   deals: DealSelectOption[];
+  members: MemberSelectOption[];
   defaults?: { relatedType: TaskRelatedType; relatedId: string };
   children?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 };
 
+const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
+  none: "Don't repeat",
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
+};
+
 const empty: TaskFormValues = {
   title: "",
   description: "",
   dueDate: "",
+  assigneeId: "",
+  recurrence: "none",
   relatedType: "deal",
   relatedId: "",
 };
@@ -69,6 +90,8 @@ function defaultsFromTask(t: Task): TaskFormValues {
     title: t.title,
     description: t.description ?? "",
     dueDate: t.dueDate ?? "",
+    assigneeId: t.assigneeId ?? "",
+    recurrence: t.recurrence,
     relatedType: t.dealId
       ? "deal"
       : t.contactId
@@ -84,6 +107,7 @@ export function TaskFormDialog({
   companies,
   contacts,
   deals,
+  members,
   defaults,
   children,
   open: controlledOpen,
@@ -142,6 +166,8 @@ export function TaskFormDialog({
   const relatedType = form.watch("relatedType");
   const relatedId = form.watch("relatedId");
   const dueDate = form.watch("dueDate");
+  const assigneeId = form.watch("assigneeId");
+  const recurrence = form.watch("recurrence");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -177,13 +203,50 @@ export function TaskFormDialog({
               />
             </Field>
 
+            <div className="grid grid-cols-2 gap-4">
+              <Field data-invalid={!!errors.dueDate}>
+                <FieldLabel htmlFor="dueDate">Due date</FieldLabel>
+                <DatePicker
+                  id="dueDate"
+                  value={dueDate}
+                  onChange={(v) =>
+                    form.setValue("dueDate", v, { shouldDirty: true })
+                  }
+                />
+                <FieldError>{errors.dueDate?.message}</FieldError>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="recurrence">Repeat</FieldLabel>
+                <Select
+                  value={recurrence}
+                  onValueChange={(v) =>
+                    form.setValue("recurrence", v as TaskRecurrence, {
+                      shouldDirty: true,
+                    })
+                  }
+                >
+                  <SelectTrigger id="recurrence">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TASK_RECURRENCES.map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {RECURRENCE_LABELS[r]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
             <Field>
-              <FieldLabel htmlFor="dueDate">Due date</FieldLabel>
-              <DatePicker
-                id="dueDate"
-                value={dueDate}
+              <FieldLabel htmlFor="assigneeId">Assignee</FieldLabel>
+              <MemberCombobox
+                id="assigneeId"
+                members={members}
+                value={assigneeId || null}
                 onChange={(v) =>
-                  form.setValue("dueDate", v, { shouldDirty: true })
+                  form.setValue("assigneeId", v ?? "", { shouldDirty: true })
                 }
               />
             </Field>

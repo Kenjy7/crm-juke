@@ -10,6 +10,9 @@ const optionalUuid = z
 export const TASK_RELATED_TYPES = ["contact", "company", "deal"] as const;
 export type TaskRelatedType = (typeof TASK_RELATED_TYPES)[number];
 
+export const TASK_RECURRENCES = ["none", "daily", "weekly", "monthly"] as const;
+export type TaskRecurrence = (typeof TASK_RECURRENCES)[number];
+
 export const taskFormSchema = z
   .object({
     title: z.string().trim().min(1, "Required").max(200),
@@ -20,6 +23,8 @@ export const taskFormSchema = z
         (v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v),
         "Invalid date",
       ),
+    assigneeId: optionalUuid,
+    recurrence: z.enum(TASK_RECURRENCES),
     relatedType: z.enum(TASK_RELATED_TYPES),
     relatedId: optionalUuid,
   })
@@ -29,7 +34,11 @@ export const taskFormSchema = z
       message: "Pick a related contact, company, or deal",
       path: ["relatedId"],
     },
-  );
+  )
+  .refine((data) => data.recurrence === "none" || data.dueDate !== "", {
+    message: "A due date is required for recurring tasks",
+    path: ["dueDate"],
+  });
 
 export type TaskFormValues = z.output<typeof taskFormSchema>;
 
@@ -44,12 +53,18 @@ export const updateTaskSchema = z
         (v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v),
         "Invalid date",
       ),
+    assigneeId: optionalUuid,
+    recurrence: z.enum(TASK_RECURRENCES),
     relatedType: z.enum(TASK_RELATED_TYPES),
     relatedId: optionalUuid,
   })
   .refine((data) => data.relatedId !== "", {
     message: "Pick a related contact, company, or deal",
     path: ["relatedId"],
+  })
+  .refine((data) => data.recurrence === "none" || data.dueDate !== "", {
+    message: "A due date is required for recurring tasks",
+    path: ["dueDate"],
   });
 
 export const toggleTaskSchema = z.object({

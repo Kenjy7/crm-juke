@@ -1,51 +1,91 @@
 import { Building2, Plus } from "lucide-react";
+import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
+import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { CompaniesTable } from "@/features/companies/components/companies-table";
 import { CompanyFormDialog } from "@/features/companies/components/company-form-dialog";
 import { listCompanies } from "@/features/companies/queries";
+import { listDefinitionsFor } from "@/features/custom-fields/queries";
+import { TagFilter } from "@/features/tags/components/tag-filter";
+import { getTagsForBulk, listTags } from "@/features/tags/queries";
 
-export default async function CompaniesPage() {
-  const companies = await listCompanies();
+function parseTagIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+}
+
+export default async function CompaniesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tags?: string }>;
+}) {
+  const sp = await searchParams;
+  const tagIds = parseTagIds(sp.tags);
+
+  const [companies, allTags, customFieldDefinitions] = await Promise.all([
+    listCompanies({ tagIds: tagIds.length > 0 ? tagIds : undefined }),
+    listTags(),
+    listDefinitionsFor("company"),
+  ]);
+
+  const tagsByCompany = await getTagsForBulk(
+    "company",
+    companies.map((c) => c.id),
+  );
+
+  const filtering = tagIds.length > 0;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Companies</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {companies.length}{" "}
-            {companies.length === 1 ? "company" : "companies"} in your
-            workspace.
-          </p>
-        </div>
-        <CompanyFormDialog mode="create">
-          <Button>
-            <Plus className="size-4" />
-            New company
-          </Button>
-        </CompanyFormDialog>
-      </div>
-
-      {companies.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">
-          <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
-            <Building2 className="size-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-medium">No companies yet</h2>
-            <p className="text-muted-foreground text-sm">
-              Add a company to begin tracking opportunities against it.
-            </p>
-          </div>
-          <CompanyFormDialog mode="create">
-            <Button variant="outline">
+      <PageHeader
+        title="Companies"
+        description={`${companies.length} ${
+          companies.length === 1 ? "company" : "companies"
+        }${filtering ? " matching filter" : " in your workspace"}.`}
+        actions={
+          <CompanyFormDialog
+            mode="create"
+            customFieldDefinitions={customFieldDefinitions}
+          >
+            <Button>
               <Plus className="size-4" />
-              Add your first company
+              New company
             </Button>
           </CompanyFormDialog>
-        </div>
+        }
+      />
+
+      {allTags.length > 0 && (
+        <TagFilter tags={allTags} selectedIds={tagIds} />
+      )}
+
+      {companies.length === 0 && !filtering ? (
+        <EmptyState
+          icon={Building2}
+          title="No companies yet"
+          description="Add a company to begin tracking opportunities against it."
+          action={
+            <CompanyFormDialog
+            mode="create"
+            customFieldDefinitions={customFieldDefinitions}
+          >
+              <Button variant="outline">
+                <Plus className="size-4" />
+                Add your first company
+              </Button>
+            </CompanyFormDialog>
+          }
+        />
+      ) : companies.length === 0 ? (
+        <EmptyStateInline title="No companies match these tags." />
       ) : (
-        <CompaniesTable companies={companies} />
+        <CompaniesTable
+          companies={companies}
+          tagsByCompany={tagsByCompany}
+        />
       )}
     </div>
   );

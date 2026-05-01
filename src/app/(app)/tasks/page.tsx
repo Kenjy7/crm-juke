@@ -4,9 +4,12 @@ import { Button } from "@/components/ui/button";
 import { listCompaniesForSelect } from "@/features/companies/queries";
 import { listContactsForSelect } from "@/features/contacts/queries";
 import { listDealsForSelect } from "@/features/deals/queries";
+import { listMembersForSelect } from "@/features/members/queries";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
+import { TasksAssigneeFilter } from "@/features/tasks/components/tasks-assignee-filter";
 import { TasksList } from "@/features/tasks/components/tasks-list";
 import { listTasks, type TaskStatusFilter } from "@/features/tasks/queries";
+import { requireWorkspace } from "@/lib/auth";
 
 const STATUS_VALUES: TaskStatusFilter[] = ["open", "completed", "all"];
 const isStatus = (v: string | undefined): v is TaskStatusFilter =>
@@ -15,20 +18,37 @@ const isStatus = (v: string | undefined): v is TaskStatusFilter =>
 export default async function TasksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; assignee?: string }>;
 }) {
   const params = await searchParams;
   const status: TaskStatusFilter = isStatus(params.status)
     ? params.status
     : "open";
 
-  const [allRows, rows, companies, contacts, deals] = await Promise.all([
-    listTasks(),
-    listTasks({ status }),
-    listCompaniesForSelect(),
-    listContactsForSelect(),
-    listDealsForSelect(),
-  ]);
+  const { userId } = await requireWorkspace();
+  const rawAssignee = params.assignee;
+  const assigneeFilter: string | "me" | null =
+    rawAssignee === "me"
+      ? "me"
+      : rawAssignee && /^[0-9a-f-]{36}$/i.test(rawAssignee)
+        ? rawAssignee
+        : null;
+  const assigneeId =
+    assigneeFilter === "me"
+      ? userId
+      : assigneeFilter
+        ? assigneeFilter
+        : undefined;
+
+  const [allRows, rows, companies, contacts, deals, members] =
+    await Promise.all([
+      listTasks(),
+      listTasks({ status, assigneeId }),
+      listCompaniesForSelect(),
+      listContactsForSelect(),
+      listDealsForSelect(),
+      listMembersForSelect(),
+    ]);
 
   const open = allRows.filter((r) => !r.task.completed).length;
   const done = allRows.length - open;
@@ -50,6 +70,7 @@ export default async function TasksPage({
           companies={companies}
           contacts={contacts}
           deals={deals}
+          members={members}
         >
           <Button disabled={noLinkedYet}>
             <Plus className="size-4" />
@@ -59,29 +80,43 @@ export default async function TasksPage({
       </div>
 
       {allRows.length > 0 && (
-        <FilterTabs
-          active={status}
-          items={[
-            {
-              value: "open",
-              label: "Open",
-              href: "/tasks",
-              count: open,
-            },
-            {
-              value: "completed",
-              label: "Completed",
-              href: "/tasks?status=completed",
-              count: done,
-            },
-            {
-              value: "all",
-              label: "All",
-              href: "/tasks?status=all",
-              count: allRows.length,
-            },
-          ]}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <FilterTabs
+            active={status}
+            items={[
+              {
+                value: "open",
+                label: "Open",
+                href: assigneeFilter
+                  ? `/tasks?assignee=${assigneeFilter}`
+                  : "/tasks",
+                count: open,
+              },
+              {
+                value: "completed",
+                label: "Completed",
+                href: assigneeFilter
+                  ? `/tasks?status=completed&assignee=${assigneeFilter}`
+                  : "/tasks?status=completed",
+                count: done,
+              },
+              {
+                value: "all",
+                label: "All",
+                href: assigneeFilter
+                  ? `/tasks?status=all&assignee=${assigneeFilter}`
+                  : "/tasks?status=all",
+                count: allRows.length,
+              },
+            ]}
+          />
+          <TasksAssigneeFilter
+            members={members}
+            currentUserId={userId}
+            value={assigneeFilter}
+            status={status}
+          />
+        </div>
       )}
 
       {noLinkedYet ? (
@@ -113,6 +148,7 @@ export default async function TasksPage({
             companies={companies}
             contacts={contacts}
             deals={deals}
+            members={members}
           >
             <Button variant="outline">
               <Plus className="size-4" />
@@ -130,6 +166,7 @@ export default async function TasksPage({
           companies={companies}
           contacts={contacts}
           deals={deals}
+          members={members}
         />
       )}
     </div>

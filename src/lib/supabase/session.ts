@@ -2,7 +2,26 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/reset-password", "/auth"];
+// Paths that must be reachable without a Supabase session.
+// - /login, /signup, /reset-password, /update-password, /auth — auth UI.
+// - /api/webhooks, /api/cron — third-party callers (Stripe, email providers,
+//   Vercel Cron) cannot present user cookies; they auth via signed bodies
+//   or bearer tokens enforced by the route handlers themselves.
+// - /q — public share links for quote acceptance / PDF.
+const PUBLIC_PATHS = [
+  "/login",
+  "/signup",
+  "/reset-password",
+  "/update-password",
+  "/auth",
+  "/api/webhooks",
+  "/api/cron",
+  "/api/forms",
+  "/api/v1",
+  "/q/",
+  "/i/",
+  "/portal/",
+];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
