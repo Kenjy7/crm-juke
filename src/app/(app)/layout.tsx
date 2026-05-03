@@ -43,7 +43,7 @@ export default async function AppLayout({
               unreadCount={unreadCount}
             />
           </header>
-          <div className="flex flex-1 flex-col gap-4 p-6 md:p-10">
+          <div className="flex flex-1 flex-col gap-4 p-4 sm:p-6 lg:p-10">
             {children}
           </div>
         </CommandPalette>

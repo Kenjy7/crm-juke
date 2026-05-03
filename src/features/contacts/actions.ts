@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/activity";
 import { contacts } from "@/lib/db/schema";
+import { normalizeCountry, orNull } from "@/lib/form-helpers";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import {
   contactFormSchema,
@@ -12,13 +13,6 @@ import {
   idSchema,
   updateContactSchema,
 } from "./schemas";
-
-const orNull = (v: string) => (v.trim() === "" ? null : v.trim());
-
-const normCountry = (v: string) => {
-  const upper = v.trim().toUpperCase();
-  return upper.length === 2 ? upper : null;
-};
 
 function toRow(input: ContactFormValues) {
   return {
@@ -28,7 +22,7 @@ function toRow(input: ContactFormValues) {
     phone: orNull(input.phone),
     role: orNull(input.role),
     companyId: orNull(input.companyId),
-    country: normCountry(input.country),
+    country: normalizeCountry(input.country),
     city: orNull(input.city),
     postalCode: orNull(input.postalCode),
     addressLine1: orNull(input.addressLine1),

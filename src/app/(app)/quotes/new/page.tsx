@@ -8,6 +8,7 @@ import {
 } from "@/features/companies/queries";
 import { listContactsForSelect } from "@/features/contacts/queries";
 import { listDealsForSelect } from "@/features/deals/queries";
+import { listLineItemTemplates } from "@/features/line-item-templates/queries";
 import { QuoteForm } from "@/features/quotes/components/quote-form";
 import { getNextQuoteNumber } from "@/features/quotes/queries";
 import { getWorkspace } from "@/features/settings/queries";
@@ -20,15 +21,23 @@ export default async function NewQuotePage({
 }) {
   const sp = await searchParams;
 
-  const [workspace, companies, companiesFull, contacts, deals, defaultNumber] =
-    await Promise.all([
-      getWorkspace(),
-      listCompaniesForSelect(),
-      listCompaniesForBilling(),
-      listContactsForSelect(),
-      listDealsForSelect(),
-      getNextQuoteNumber(),
-    ]);
+  const [
+    workspace,
+    companies,
+    companiesFull,
+    contacts,
+    deals,
+    defaultNumber,
+    templates,
+  ] = await Promise.all([
+    getWorkspace(),
+    listCompaniesForSelect(),
+    listCompaniesForBilling(),
+    listContactsForSelect(),
+    listDealsForSelect(),
+    getNextQuoteNumber(),
+    listLineItemTemplates(),
+  ]);
 
   if (!workspace) notFound();
 
@@ -59,6 +68,7 @@ export default async function NewQuotePage({
         companiesFull={companiesFull}
         contacts={contacts}
         deals={deals}
+        templates={templates}
         defaultNumber={defaultNumber}
         defaultCompanyId={sp.company ?? null}
         defaultDealId={sp.deal ?? null}

@@ -1,8 +1,8 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
-import { requireUser } from "@/lib/auth";
+import { requireUser, requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { companies, deals, quotes } from "@/lib/db/schema";
+import { companies, deals, quotes, workspaces } from "@/lib/db/schema";
 import type { DealStage } from "@/features/deals/schemas";
 import type { QuoteStatus } from "@/features/quotes/schemas";
 
@@ -66,6 +66,7 @@ export type AnalyticsHeadline = {
 
 export type AnalyticsData = {
   currency: string;
+  availableCurrencies: string[];
   headline: AnalyticsHeadline;
   pipelineByStage: { stage: DealStage; count: number; valueCents: bigint }[];
   wonByMonth: { key: string; label: string; valueCents: bigint; count: number }[];
@@ -90,10 +91,47 @@ export type AnalyticsData = {
   }[];
 };
 
-export async function loadAnalytics(): Promise<AnalyticsData> {
+export async function loadAnalytics(opts: {
+  currency?: string;
+} = {}): Promise<AnalyticsData> {
   const user = await requireUser();
+  const { workspaceId } = await requireWorkspace();
 
   return withRLS(user.id, async (tx) => {
+    // Discover which currencies the workspace actually has data in. We treat
+    // each currency as a separate world for analytics (otherwise summing
+    // EUR + USD numerically makes no sense).
+    const [dealCurrencyRows, quoteCurrencyRows, [workspaceRow]] =
+      await Promise.all([
+        tx
+          .selectDistinct({ currency: deals.currency })
+          .from(deals)
+          .where(isNull(deals.deletedAt)),
+        tx
+          .selectDistinct({ currency: quotes.currency })
+          .from(quotes)
+          .where(isNull(quotes.deletedAt)),
+        tx
+          .select({ defaultCurrency: workspaces.defaultCurrency })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .limit(1),
+      ]);
+    const availableCurrencies = Array.from(
+      new Set([
+        ...dealCurrencyRows.map((r) => r.currency),
+        ...quoteCurrencyRows.map((r) => r.currency),
+      ]),
+    ).sort();
+
+    const fallback = workspaceRow?.defaultCurrency ?? "EUR";
+    const currency =
+      opts.currency && availableCurrencies.includes(opts.currency)
+        ? opts.currency
+        : availableCurrencies.includes(fallback)
+          ? fallback
+          : (availableCurrencies[0] ?? fallback);
+
     const yearStart = startOfYear();
     const sixMonthsAgo = monthsAgo(11); // 12-month window inclusive of current
 
@@ -103,7 +141,6 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
 
     const [
       pipelineRows,
-      wonAllRows,
       wonRecentRows,
       forecastRows,
       closeReasonRows,
@@ -117,10 +154,13 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
           valueCents: sql<bigint>`coalesce(sum(${deals.valueCents}), 0)::bigint`,
         })
         .from(deals)
-        .where(isNull(deals.deletedAt))
+        .where(and(isNull(deals.deletedAt), eq(deals.currency, currency)))
         .groupBy(deals.stage),
 
-      // Won deals YTD with timestamps for time-to-close.
+      // Won deals over the last 12 months. YTD is a strict subset of this
+      // window (yearStart is always >= sixMonthsAgo), so we filter once on
+      // the client to derive `wonAllRows` instead of running a second SQL
+      // query for the same rows.
       tx
         .select({
           valueCents: deals.valueCents,
@@ -132,21 +172,7 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
           and(
             isNull(deals.deletedAt),
             eq(deals.stage, "won"),
-            gte(deals.updatedAt, yearStart),
-          ),
-        ),
-
-      // Won deals over the last 12 months for the trend.
-      tx
-        .select({
-          valueCents: deals.valueCents,
-          updatedAt: deals.updatedAt,
-        })
-        .from(deals)
-        .where(
-          and(
-            isNull(deals.deletedAt),
-            eq(deals.stage, "won"),
+            eq(deals.currency, currency),
             gte(deals.updatedAt, sixMonthsAgo),
           ),
         ),
@@ -163,6 +189,7 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
           and(
             isNull(deals.deletedAt),
             inArray(deals.stage, ["new", "qualified", "proposal"]),
+            eq(deals.currency, currency),
             isNotNull(deals.expectedCloseDate),
             lte(deals.expectedCloseDate, forecastEnd.toISOString().slice(0, 10)),
           ),
@@ -180,6 +207,7 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
           and(
             isNull(deals.deletedAt),
             inArray(deals.stage, ["won", "lost"]),
+            eq(deals.currency, currency),
             isNotNull(deals.closeReason),
           ),
         ),
@@ -191,7 +219,7 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
           valueCents: sql<bigint>`coalesce(sum(${quotes.totalCents}), 0)::bigint`,
         })
         .from(quotes)
-        .where(isNull(quotes.deletedAt))
+        .where(and(isNull(quotes.deletedAt), eq(quotes.currency, currency)))
         .groupBy(quotes.status),
 
       tx
@@ -204,7 +232,11 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
         .from(companies)
         .leftJoin(
           deals,
-          and(eq(deals.companyId, companies.id), isNull(deals.deletedAt)),
+          and(
+            eq(deals.companyId, companies.id),
+            isNull(deals.deletedAt),
+            eq(deals.currency, currency),
+          ),
         )
         .where(isNull(companies.deletedAt))
         .groupBy(companies.id, companies.name)
@@ -228,6 +260,11 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
       wonCount + lostCount > 0
         ? Math.round((wonCount / (wonCount + lostCount)) * 100)
         : 0;
+
+    // YTD subset — derived from the 12-month window we already fetched.
+    const wonAllRows = wonRecentRows.filter(
+      (r) => r.updatedAt >= yearStart,
+    );
 
     const wonYtdCents = wonAllRows.reduce(
       (sum, r) => sum + r.valueCents,
@@ -326,11 +363,10 @@ export async function loadAnalytics(): Promise<AnalyticsData> {
       .map(([reason, b]) => ({ reason, ...b }))
       .sort((a, b) => b.won + b.lost - (a.won + a.lost));
 
-    // Pick the dominant deal currency (first row, fallback EUR).
-    const currency = "EUR";
-
     return {
       currency,
+      availableCurrencies:
+        availableCurrencies.length > 0 ? availableCurrencies : [fallback],
       headline: {
         openPipelineCents,
         wonYtdCents,

@@ -1,4 +1,5 @@
 import "server-only";
+import * as Sentry from "@sentry/nextjs";
 import { eq } from "drizzle-orm";
 import { createSafeActionClient } from "next-safe-action";
 import { db, withRLS } from "@/lib/db";
@@ -15,10 +16,18 @@ export class ActionError extends Error {
 export const actionClient = createSafeActionClient({
   defaultValidationErrorsShape: "flattened",
   handleServerError(e) {
+    // Expected validation/auth failures — surface their message to the
+    // client as-is and skip Sentry (would just bloat the error inbox).
     if (e instanceof ActionError) return e.message;
+
+    // Anything else is unexpected: log it locally in dev for visibility
+    // and report it to Sentry in any env where the SDK is configured.
+    // The original error keeps its stack so Sentry's grouping works.
     if (process.env.NODE_ENV !== "production") {
       console.error("[action error]", e);
     }
+    Sentry.captureException(e);
+
     return "Something went wrong. Please try again.";
   },
 });

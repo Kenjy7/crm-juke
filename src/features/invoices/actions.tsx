@@ -30,8 +30,7 @@ import {
   updateInvoiceStatusSchema,
 } from "./schemas";
 import { computeInvoice } from "./totals";
-
-const orNull = (v: string) => (v.trim() === "" ? null : v.trim());
+import { orNull } from "@/lib/form-helpers";
 
 async function nextInvoiceNumber(
   tx: Parameters<

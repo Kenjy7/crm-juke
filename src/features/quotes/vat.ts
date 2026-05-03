@@ -3,6 +3,20 @@
 
 import type { Company, Workspace } from "@/lib/db/schema";
 
+// Belgian standard VAT rates per category — surfaced in the per-line picker
+// on quotes/invoices so a freelancer can switch between standard, reduced,
+// reverse charge, and export rates with one click.
+//
+// BE 0% = export or reverse charge; 6% covers food, books, water, some
+// renovations; 12% covers a small set (restaurants on alcohol-free meals,
+// social housing); 21% is the default rate for B2B services.
+export const BE_VAT_PRESETS: { value: number; label: string; hint: string }[] = [
+  { value: 21, label: "21%", hint: "Standard rate (default for B2B services)" },
+  { value: 12, label: "12%", hint: "Reduced — restaurants, social housing" },
+  { value: 6, label: "6%", hint: "Reduced — food, books, renovations" },
+  { value: 0, label: "0%", hint: "Reverse charge or export" },
+];
+
 const EU_COUNTRIES = new Set([
   "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR",
   "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",

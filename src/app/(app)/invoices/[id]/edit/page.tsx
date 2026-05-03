@@ -7,6 +7,7 @@ import { listContactsForSelect } from "@/features/contacts/queries";
 import { listDealsForSelect } from "@/features/deals/queries";
 import { InvoiceForm } from "@/features/invoices/components/invoice-form";
 import { getInvoice } from "@/features/invoices/queries";
+import { listLineItemTemplates } from "@/features/line-item-templates/queries";
 
 export default async function EditInvoicePage({
   params,
@@ -15,11 +16,12 @@ export default async function EditInvoicePage({
 }) {
   const { id } = await params;
 
-  const [invoice, companies, contacts, deals] = await Promise.all([
+  const [invoice, companies, contacts, deals, templates] = await Promise.all([
     getInvoice(id),
     listCompaniesForSelect(),
     listContactsForSelect(),
     listDealsForSelect(),
+    listLineItemTemplates(),
   ]);
 
   if (!invoice || !invoice.workspace) notFound();
@@ -47,6 +49,7 @@ export default async function EditInvoicePage({
         companies={companies}
         contacts={contacts}
         deals={deals}
+        templates={templates}
         invoice={{
           ...invoice,
           lines: invoice.lines.map((l) => ({

@@ -7,7 +7,7 @@ import { CompanyFormDialog } from "@/features/companies/components/company-form-
 import { listCompanies } from "@/features/companies/queries";
 import { listDefinitionsFor } from "@/features/custom-fields/queries";
 import { TagFilter } from "@/features/tags/components/tag-filter";
-import { getTagsForBulk, listTags } from "@/features/tags/queries";
+import { getAllTagsByEntity, listTags } from "@/features/tags/queries";
 
 function parseTagIds(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -25,16 +25,13 @@ export default async function CompaniesPage({
   const sp = await searchParams;
   const tagIds = parseTagIds(sp.tags);
 
-  const [companies, allTags, customFieldDefinitions] = await Promise.all([
-    listCompanies({ tagIds: tagIds.length > 0 ? tagIds : undefined }),
-    listTags(),
-    listDefinitionsFor("company"),
-  ]);
-
-  const tagsByCompany = await getTagsForBulk(
-    "company",
-    companies.map((c) => c.id),
-  );
+  const [companies, allTags, customFieldDefinitions, tagsByCompany] =
+    await Promise.all([
+      listCompanies({ tagIds: tagIds.length > 0 ? tagIds : undefined }),
+      listTags(),
+      listDefinitionsFor("company"),
+      getAllTagsByEntity("company"),
+    ]);
 
   const filtering = tagIds.length > 0;
 

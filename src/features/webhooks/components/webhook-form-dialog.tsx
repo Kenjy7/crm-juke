@@ -117,7 +117,9 @@ export function WebhookFormDialog(props: Props) {
         if (!o) setCreatedSecret(null);
       }}
     >
-      <DialogTrigger render={<>{props.children}</>} />
+      {props.children && (
+        <DialogTrigger render={props.children as React.ReactElement} />
+      )}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>

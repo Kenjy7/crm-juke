@@ -42,17 +42,22 @@ export function StatsCards({
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       {items.map(({ label, value, icon: Icon }) => (
-        <Card key={label}>
+        <Card
+          key={label}
+          className="transition-shadow hover:ring-foreground/20"
+        >
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-muted-foreground text-sm font-normal">
+            <CardTitle className="text-muted-foreground text-xs font-medium uppercase tracking-wider sm:text-sm sm:font-normal sm:normal-case sm:tracking-normal">
               {label}
             </CardTitle>
-            <Icon className="text-muted-foreground size-4" />
+            <span className="bg-primary/10 text-primary flex size-7 items-center justify-center rounded-md">
+              <Icon className="size-3.5" />
+            </span>
           </CardHeader>
           <CardContent>
-            <div className="font-mono text-3xl font-semibold tabular-nums tracking-tight">
+            <div className="font-mono text-xl font-semibold tabular-nums tracking-tight sm:text-2xl lg:text-3xl">
               {value}
             </div>
           </CardContent>

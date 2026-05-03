@@ -13,8 +13,7 @@ import {
   toggleTaskSchema,
   updateTaskSchema,
 } from "./schemas";
-
-const orNullDate = (v: string) => (v.trim() === "" ? null : v.trim());
+import { orNullDate } from "@/lib/form-helpers";
 
 function relationColumns(input: {
   relatedType: TaskFormValues["relatedType"];
@@ -34,6 +33,8 @@ function toRow(input: TaskFormValues) {
     dueDate: orNullDate(input.dueDate),
     assigneeId: input.assigneeId.trim() === "" ? null : input.assigneeId.trim(),
     recurrence: input.recurrence,
+    recurrenceUntil:
+      input.recurrence === "none" ? null : orNullDate(input.recurrenceUntil),
     ...relationColumns(input),
   };
 }

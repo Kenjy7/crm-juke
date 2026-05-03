@@ -81,6 +81,7 @@ const empty: TaskFormValues = {
   dueDate: "",
   assigneeId: "",
   recurrence: "none",
+  recurrenceUntil: "",
   relatedType: "deal",
   relatedId: "",
 };
@@ -92,6 +93,7 @@ function defaultsFromTask(t: Task): TaskFormValues {
     dueDate: t.dueDate ?? "",
     assigneeId: t.assigneeId ?? "",
     recurrence: t.recurrence,
+    recurrenceUntil: t.recurrenceUntil ?? "",
     relatedType: t.dealId
       ? "deal"
       : t.contactId
@@ -168,6 +170,7 @@ export function TaskFormDialog({
   const dueDate = form.watch("dueDate");
   const assigneeId = form.watch("assigneeId");
   const recurrence = form.watch("recurrence");
+  const recurrenceUntil = form.watch("recurrenceUntil");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -238,6 +241,20 @@ export function TaskFormDialog({
                 </Select>
               </Field>
             </div>
+
+            {recurrence !== "none" && (
+              <Field data-invalid={!!errors.recurrenceUntil}>
+                <FieldLabel htmlFor="recurrenceUntil">Repeat until</FieldLabel>
+                <DatePicker
+                  id="recurrenceUntil"
+                  value={recurrenceUntil}
+                  onChange={(v) =>
+                    form.setValue("recurrenceUntil", v, { shouldDirty: true })
+                  }
+                />
+                <FieldError>{errors.recurrenceUntil?.message}</FieldError>
+              </Field>
+            )}
 
             <Field>
               <FieldLabel htmlFor="assigneeId">Assignee</FieldLabel>

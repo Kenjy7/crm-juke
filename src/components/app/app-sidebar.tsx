@@ -33,7 +33,7 @@ const NAV_GROUPS = [
   {
     label: "Daily",
     items: [
-      { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/search", label: "Search", icon: Search },
       { href: "/inbox", label: "Inbox", icon: Inbox },
       { href: "/tasks", label: "Tasks", icon: CheckSquare },

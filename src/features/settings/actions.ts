@@ -16,8 +16,7 @@ import {
   updateEmailSchema,
   workspaceSettingsSchema,
 } from "./schemas";
-
-const orNull = (v: string) => (v.trim() === "" ? null : v.trim());
+import { orNull } from "@/lib/form-helpers";
 
 export const updateWorkspaceAction = workspaceActionClient
   .inputSchema(workspaceSettingsSchema)

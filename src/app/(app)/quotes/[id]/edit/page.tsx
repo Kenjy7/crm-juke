@@ -8,6 +8,7 @@ import {
 } from "@/features/companies/queries";
 import { listContactsForSelect } from "@/features/contacts/queries";
 import { listDealsForSelect } from "@/features/deals/queries";
+import { listLineItemTemplates } from "@/features/line-item-templates/queries";
 import { QuoteForm } from "@/features/quotes/components/quote-form";
 import { getQuote } from "@/features/quotes/queries";
 import { isAiConfigured } from "@/lib/ai/client";
@@ -19,13 +20,15 @@ export default async function EditQuotePage({
 }) {
   const { id } = await params;
 
-  const [quote, companies, companiesFull, contacts, deals] = await Promise.all([
-    getQuote(id),
-    listCompaniesForSelect(),
-    listCompaniesForBilling(),
-    listContactsForSelect(),
-    listDealsForSelect(),
-  ]);
+  const [quote, companies, companiesFull, contacts, deals, templates] =
+    await Promise.all([
+      getQuote(id),
+      listCompaniesForSelect(),
+      listCompaniesForBilling(),
+      listContactsForSelect(),
+      listDealsForSelect(),
+      listLineItemTemplates(),
+    ]);
 
   if (!quote || !quote.workspace) notFound();
 
@@ -53,6 +56,7 @@ export default async function EditQuotePage({
         companiesFull={companiesFull}
         contacts={contacts}
         deals={deals}
+        templates={templates}
         aiConfigured={isAiConfigured()}
         quote={{
           ...quote,

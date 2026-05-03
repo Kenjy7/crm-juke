@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { db, withRLS } from "@/lib/db";
 import {
@@ -164,20 +164,23 @@ export type PublicQuote = NonNullable<
 export async function getNextQuoteNumber() {
   const user = await requireUser();
   return withRLS(user.id, async (tx) => {
-    const rows = await tx
-      .select({ number: quotes.number })
-      .from(quotes)
-      .orderBy(desc(quotes.createdAt));
-
     const year = new Date().getFullYear();
     const prefix = `Q-${year}-`;
-    const used = rows
-      .map((r) => r.number)
-      .filter((n) => n.startsWith(prefix))
-      .map((n) => Number.parseInt(n.slice(prefix.length), 10))
-      .filter((n) => Number.isFinite(n));
 
-    const next = (used.length > 0 ? Math.max(...used) : 0) + 1;
+    // Suffix is zero-padded to 3+ digits, so lexicographic sort matches
+    // numeric sort. Pull only the latest row, derive the sequence locally.
+    // Beats fetching every quote in the workspace just to compute a max.
+    const [row] = await tx
+      .select({ number: quotes.number })
+      .from(quotes)
+      .where(sql`${quotes.number} like ${`${prefix}%`}`)
+      .orderBy(desc(quotes.number))
+      .limit(1);
+
+    const last = row
+      ? Number.parseInt(row.number.slice(prefix.length), 10)
+      : 0;
+    const next = (Number.isFinite(last) ? last : 0) + 1;
     return `${prefix}${String(next).padStart(3, "0")}`;
   });
 }

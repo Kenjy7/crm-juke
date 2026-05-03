@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/app/page-header";
 import { CloseReasonsChart } from "@/features/analytics/components/close-reasons-chart";
+import { CurrencySwitcher } from "@/features/analytics/components/currency-switcher";
 import { ForecastChart } from "@/features/analytics/components/forecast-chart";
 import { HeadlineCards } from "@/features/analytics/components/headline-cards";
 import { PipelineByStage } from "@/features/analytics/components/pipeline-by-stage";
@@ -8,14 +9,25 @@ import { TopCustomers } from "@/features/analytics/components/top-customers";
 import { WonByMonthChart } from "@/features/analytics/components/won-by-month-chart";
 import { loadAnalytics } from "@/features/analytics/queries";
 
-export default async function AnalyticsPage() {
-  const data = await loadAnalytics();
+export default async function AnalyticsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ currency?: string }>;
+}) {
+  const sp = await searchParams;
+  const data = await loadAnalytics({ currency: sp.currency });
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Analytics"
         description="Snapshot of your pipeline, revenue, and conversion."
+        actions={
+          <CurrencySwitcher
+            active={data.currency}
+            available={data.availableCurrencies}
+          />
+        }
       />
 
       <HeadlineCards headline={data.headline} currency={data.currency} />

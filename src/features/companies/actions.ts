@@ -11,6 +11,7 @@ import {
   authActionClient,
   workspaceActionClient,
 } from "@/lib/safe-action";
+import { normalizeCountry, orNull } from "@/lib/form-helpers";
 import { viesLookup } from "@/lib/vies";
 import {
   companyFormSchema,
@@ -18,13 +19,6 @@ import {
   idSchema,
   updateCompanySchema,
 } from "./schemas";
-
-const orNull = (v: string) => (v.trim() === "" ? null : v.trim());
-
-const normalizeCountry = (v: string) => {
-  const upper = v.trim().toUpperCase();
-  return upper.length === 2 ? upper : null;
-};
 
 function toRow(input: CompanyFormValues) {
   return {

@@ -24,8 +24,7 @@ import {
 } from "./schemas";
 import { computeQuote } from "./totals";
 import { QuoteDocument } from "./pdf/quote-document";
-
-const orNull = (v: string) => (v.trim() === "" ? null : v.trim());
+import { orNull } from "@/lib/form-helpers";
 
 function newShareToken(): string {
   return crypto.randomBytes(32).toString("base64url");

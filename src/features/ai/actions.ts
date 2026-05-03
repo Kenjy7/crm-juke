@@ -18,6 +18,7 @@ import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { describeActivity } from "@/features/activity/utils";
 import { formatCents, formatDateString } from "@/lib/format";
 import { COUNTRY_NAMES } from "@/lib/countries";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const recordTypeEnum = z.enum(["deal", "company", "contact"]);
 
@@ -327,6 +328,17 @@ export const summarizeRecordAction = workspaceActionClient
     const client = getAnthropic();
     if (!client) throw new AiUnavailableError();
 
+    const limit = await checkRateLimit({
+      key: `ai:summary:${ctx.userId}`,
+      limit: 30,
+      windowMinutes: 60,
+    });
+    if (!limit.ok) {
+      throw new ActionError(
+        `AI rate limit reached. Try again in ${limit.retryAfterSeconds}s.`,
+      );
+    }
+
     const context =
       parsedInput.type === "deal"
         ? await buildDealContext(ctx.db, ctx.workspaceId, parsedInput.id)
@@ -374,9 +386,20 @@ export const summarizeRecordAction = workspaceActionClient
 
 export const suggestQuoteSubjectAction = workspaceActionClient
   .inputSchema(suggestQuoteSubjectInput)
-  .action(async ({ parsedInput }): Promise<{ subject: string }> => {
+  .action(async ({ parsedInput, ctx }): Promise<{ subject: string }> => {
     const client = getAnthropic();
     if (!client) throw new AiUnavailableError();
+
+    const limit = await checkRateLimit({
+      key: `ai:subject:${ctx.userId}`,
+      limit: 50,
+      windowMinutes: 60,
+    });
+    if (!limit.ok) {
+      throw new ActionError(
+        `AI rate limit reached. Try again in ${limit.retryAfterSeconds}s.`,
+      );
+    }
 
     const lines = parsedInput.lines
       .map((l, i) => `${i + 1}. ${l.description}`)

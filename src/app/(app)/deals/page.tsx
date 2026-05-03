@@ -14,7 +14,7 @@ import { DEAL_STAGES, type DealStage } from "@/features/deals/schemas";
 import { SavedViewsMenu } from "@/features/saved-views/components/saved-views-menu";
 import { listSavedViewsFor } from "@/features/saved-views/queries";
 import { TagFilter } from "@/features/tags/components/tag-filter";
-import { getTagsForBulk, listTags } from "@/features/tags/queries";
+import { getAllTagsByEntity, listTags } from "@/features/tags/queries";
 import { formatCents } from "@/lib/format";
 
 const STAGE_SET = new Set<string>(DEAL_STAGES);
@@ -47,6 +47,7 @@ export default async function DealsPage({
     savedViews,
     allTags,
     customFieldDefinitions,
+    tagsByDeal,
   ] = await Promise.all([
     listDeals(),
     stage || hasTagFilter
@@ -60,14 +61,10 @@ export default async function DealsPage({
     listSavedViewsFor("deal"),
     listTags(),
     listDefinitionsFor("deal"),
+    getAllTagsByEntity("deal"),
   ]);
 
   const rows = filteredRows ?? allRows;
-
-  const tagsByDeal = await getTagsForBulk(
-    "deal",
-    rows.map((r) => r.deal.id),
-  );
 
   const counts = DEAL_STAGES.reduce<Record<DealStage, number>>(
     (acc, s) => {

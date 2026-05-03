@@ -274,6 +274,76 @@
       "when": 1777573045918,
       "tag": "0038_brown_winter_soldier",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1777632745522,
+      "tag": "0039_gorgeous_the_stranger",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1777632746000,
+      "tag": "0040_line_item_templates_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1777635343320,
+      "tag": "0041_yellow_vision",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1777635344000,
+      "tag": "0042_external_calendars_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1777639198949,
+      "tag": "0043_outgoing_talon",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1777639199000,
+      "tag": "0044_workspace_invites_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1777646996904,
+      "tag": "0045_certain_dark_phoenix",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1777646997000,
+      "tag": "0046_rate_limits_lockdown",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1777657574443,
+      "tag": "0047_broken_mercury",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1777657575000,
+      "tag": "0048_workspace_subscriptions_rls",
+      "breakpoints": true
     }
   ]
 }

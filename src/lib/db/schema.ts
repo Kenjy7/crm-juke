@@ -295,6 +295,98 @@ export const workspaceMembers = pgTable(
   ],
 );
 
+// SaaS subscription state per workspace. We deliberately keep this lean —
+// Stripe is the source of truth, this table just mirrors what we need to
+// gate features on without hitting Stripe on every request.
+//
+// `status` mirrors Stripe's subscription status enum so webhook handlers
+// can do a direct copy. `tier` is our own classification (which price ID
+// resolves to which feature set).
+export const subscriptionTier = pgEnum("subscription_tier", [
+  "trial",
+  "starter",
+  "pro",
+]);
+
+export const subscriptionLifecycle = pgEnum("subscription_lifecycle", [
+  "trialing",
+  "active",
+  "past_due",
+  "canceled",
+  "unpaid",
+  "incomplete",
+  "incomplete_expired",
+]);
+
+export const workspaceSubscriptions = pgTable(
+  "workspace_subscriptions",
+  {
+    workspaceId: uuid()
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tier: subscriptionTier().notNull().default("trial"),
+    status: subscriptionLifecycle().notNull().default("trialing"),
+    stripeCustomerId: text(),
+    stripeSubscriptionId: text(),
+    stripePriceId: text(),
+    seats: integer().notNull().default(1),
+    trialEndsAt: timestamp({ withTimezone: true }),
+    currentPeriodEndsAt: timestamp({ withTimezone: true }),
+    cancelAtPeriodEnd: boolean().notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("workspace_subscriptions_customer_unique")
+      .on(t.stripeCustomerId)
+      .where(sql`stripe_customer_id is not null`),
+    uniqueIndex("workspace_subscriptions_subscription_unique")
+      .on(t.stripeSubscriptionId)
+      .where(sql`stripe_subscription_id is not null`),
+  ],
+);
+
+// Compact bucketed counter for rate limiting. The (key, window_start)
+// composite primary key lets us atomically `INSERT ... ON CONFLICT` to
+// increment a per-window counter without a separate transaction. Bypasses
+// RLS by design — rate-limit keys may be per-user but the table has no
+// workspace concept, and the lib only ever reads/writes its own rows.
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text().notNull(),
+    windowStart: timestamp({ withTimezone: true }).notNull(),
+    count: integer().notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.key, t.windowStart] }),
+    index().on(t.windowStart),
+  ],
+);
+
+// Pending invitations to a workspace. The token lives in the URL the
+// invitee clicks and is single-use — accepting deletes the row. We don't
+// pre-create the auth.users entry; signup happens on the accept page.
+export const workspaceInvites = pgTable(
+  "workspace_invites",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    email: text().notNull(),
+    role: workspaceMemberRole().notNull().default("member"),
+    token: text().notNull(),
+    invitedByUserId: uuid(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    acceptedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("workspace_invites_token_unique").on(t.token),
+    index().on(t.workspaceId, t.email),
+  ],
+);
+
 export const companies = pgTable(
   "companies",
   {
@@ -1174,6 +1266,59 @@ export const activities = pgTable(
   ],
 );
 
+// Reusable presets for quote/invoice line items. A freelancer typically
+// has 5–20 standing offerings (day rate, audit, retainer) — saving them
+// once and inserting with one click beats retyping every quote.
+export const lineItemTemplates = pgTable(
+  "line_item_templates",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().notNull(),
+    defaultQuantity: numeric({ precision: 12, scale: 3 })
+      .notNull()
+      .default("1"),
+    defaultUnitPriceCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    defaultVatRate: numeric({ precision: 5, scale: 2 })
+      .notNull()
+      .default("21.00"),
+    ...timestamps,
+  },
+  (t) => [index().on(t.workspaceId, t.name)],
+);
+
+// Each member can paste an iCalendar (ICS) URL — typically the "secret
+// address in iCal format" from Google Calendar — and the workspace renders
+// the events on /calendar so the team has a shared view of who's busy.
+// Read-only by design; richer real-time sync arrives via OAuth later.
+export const externalCalendars = pgTable(
+  "external_calendars",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid().notNull(),
+    name: text().notNull(),
+    icsUrl: text().notNull(),
+    color: text().notNull().default("blue"),
+    enabled: boolean().notNull().default(true),
+    lastSyncedAt: timestamp({ withTimezone: true }),
+    lastEventCount: integer(),
+    lastError: text(),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId, t.userId),
+    index().on(t.workspaceId, t.enabled),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type Company = typeof companies.$inferSelect;
@@ -1197,6 +1342,11 @@ export type CustomFieldDefinition = typeof customFieldDefinitions.$inferSelect;
 export type Pipeline = typeof pipelines.$inferSelect;
 export type PipelineStage = typeof pipelineStages.$inferSelect;
 export type Attachment = typeof attachments.$inferSelect;
+export type LineItemTemplate = typeof lineItemTemplates.$inferSelect;
+export type ExternalCalendar = typeof externalCalendars.$inferSelect;
+export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;
+export type WorkspaceSubscription =
+  typeof workspaceSubscriptions.$inferSelect;
 export type Meeting = typeof meetings.$inferSelect;
 export type MeetingAttendee = typeof meetingAttendees.$inferSelect;
 export type Automation = typeof automations.$inferSelect;

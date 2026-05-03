@@ -3,6 +3,7 @@ import { buildEmailContext } from "@/features/ai/email-context";
 import { requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import { AI_MODEL, getAnthropic } from "@/lib/ai/client";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +44,23 @@ export async function POST(req: Request) {
   }
 
   const { workspaceId, userId } = await requireWorkspace();
+
+  // 20 drafts/hour/user. Each draft costs us a streaming Claude call —
+  // without this one user could drain the workspace's AI budget.
+  const limit = await checkRateLimit({
+    key: `ai:draft:${userId}`,
+    limit: 20,
+    windowMinutes: 60,
+  });
+  if (!limit.ok) {
+    return new Response(
+      `Rate limit reached. Try again in ${limit.retryAfterSeconds}s.`,
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      },
+    );
+  }
 
   const context = await withRLS(userId, (tx) =>
     buildEmailContext(tx, workspaceId, {

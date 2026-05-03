@@ -9,6 +9,8 @@ const SECTIONS = [
     label: "General",
     items: [
       { href: "/settings/workspace", label: "Workspace" },
+      { href: "/settings/members", label: "Members" },
+      { href: "/settings/billing", label: "Billing" },
       { href: "/settings/issuer", label: "Issuer" },
       { href: "/settings/profile", label: "Profile" },
     ],
@@ -19,6 +21,8 @@ const SECTIONS = [
       { href: "/settings/pipelines", label: "Pipelines" },
       { href: "/settings/custom-fields", label: "Custom fields" },
       { href: "/settings/tags", label: "Tags" },
+      { href: "/settings/templates", label: "Item templates" },
+      { href: "/settings/calendar", label: "Calendars" },
       { href: "/settings/dedup", label: "Find duplicates" },
     ],
   },

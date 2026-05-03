@@ -126,7 +126,9 @@ export function LeadFormDialog(props: Props) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<>{props.children}</>} />
+      {props.children && (
+        <DialogTrigger render={props.children as React.ReactElement} />
+      )}
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>

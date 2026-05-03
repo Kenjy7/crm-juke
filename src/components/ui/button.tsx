@@ -64,6 +64,11 @@ function Button({
       render={render}
       className={cn(buttonVariants({ variant, size, className }))}
       data-slot="button"
+      // base-ui's render-prop merge resolves data-slot differently on the
+      // server vs. client when a Button is wrapped by a DialogTrigger /
+      // DropdownMenuTrigger. The attribute is purely a styling hook and no
+      // selectors depend on its exact value, so we suppress the warning.
+      suppressHydrationWarning
     />
   )
 }

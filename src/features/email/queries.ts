@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import { companies, contacts, emailMessages } from "@/lib/db/schema";
@@ -53,8 +53,8 @@ export async function listEmailsForContact(contactId: string) {
 export async function countUnreadInbox() {
   const user = await requireUser();
   return withRLS(user.id, async (tx) => {
-    const rows = await tx
-      .select({ id: emailMessages.id })
+    const [row] = await tx
+      .select({ value: count() })
       .from(emailMessages)
       .where(
         and(
@@ -62,6 +62,6 @@ export async function countUnreadInbox() {
           isNull(emailMessages.readAt),
         ),
       );
-    return rows.length;
+    return row?.value ?? 0;
   });
 }

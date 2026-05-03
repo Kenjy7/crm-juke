@@ -11,11 +11,22 @@ const globalForDb = globalThis as unknown as {
   __pgClient?: ReturnType<typeof postgres>;
 };
 
+// IMPORTANT — DATABASE_URL must point to Supabase's *session* pooler
+// (port 6543, with `pgbouncer=true`). Our `withRLS()` pattern uses
+// `set local request.jwt.claims = ...`, which requires session-level
+// connection affinity. The standard transaction-mode pooler will leak
+// claims between users and break tenant isolation.
+//
+// `max` is per function instance. Supabase Free has 200 pooler slots —
+// at `max: 3` that's ~65 concurrent function instances before exhaustion,
+// which is enough for our 100-concurrent-user target.
 const queryClient =
   globalForDb.__pgClient ??
   postgres(env.DATABASE_URL, {
-    prepare: false,
-    max: 5,
+    prepare: false, // required by pgbouncer
+    max: 3,
+    idle_timeout: 20, // close idle connections after 20s
+    connect_timeout: 10,
   });
 
 if (process.env.NODE_ENV !== "production") {

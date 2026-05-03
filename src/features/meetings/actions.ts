@@ -12,8 +12,7 @@ import {
   parseAttendeeEmails,
   updateMeetingSchema,
 } from "./schemas";
-
-const orNull = (v: string) => (v.trim() === "" ? null : v.trim());
+import { orNull } from "@/lib/form-helpers";
 
 function toRow(input: MeetingFormValues) {
   const startsAt = new Date(input.startsAt);

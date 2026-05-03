@@ -54,6 +54,9 @@ import {
 } from "@/features/quotes/schemas";
 import { computeQuote } from "@/features/quotes/totals";
 import { suggestVatRate } from "@/features/quotes/vat";
+import { VatRatePicker } from "@/features/quotes/components/vat-rate-picker";
+import { InsertTemplateButton } from "@/features/line-item-templates/components/insert-template-button";
+import type { LineItemTemplateRow } from "@/features/line-item-templates/queries";
 import type { Company, Quote, Workspace } from "@/lib/db/schema";
 import { centsToInput, formatCents } from "@/lib/format";
 import { QUOTE_STATUS_LABELS } from "./status-badge";
@@ -66,6 +69,7 @@ type Props =
       companiesFull: Pick<Company, "id" | "country" | "vatNumber">[];
       contacts: ContactSelectOption[];
       deals: DealSelectOption[];
+      templates?: LineItemTemplateRow[];
       defaultNumber: string;
       defaultCompanyId?: string | null;
       defaultDealId?: string | null;
@@ -78,6 +82,7 @@ type Props =
       companiesFull: Pick<Company, "id" | "country" | "vatNumber">[];
       contacts: ContactSelectOption[];
       deals: DealSelectOption[];
+      templates?: LineItemTemplateRow[];
       quote: Quote & {
         lines: {
           description: string;
@@ -397,22 +402,30 @@ export function QuoteForm(props: Props) {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base">Lines</CardTitle>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              fields.append({
-                description: "",
-                quantity: "1",
-                unitPrice: "0.00",
-                vatRate: String(suggestion.rate),
-              })
-            }
-          >
-            <Plus className="size-4" />
-            Add line
-          </Button>
+          <div className="flex items-center gap-2">
+            {props.templates && props.templates.length > 0 && (
+              <InsertTemplateButton
+                templates={props.templates}
+                onInsert={(line) => fields.append(line)}
+              />
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                fields.append({
+                  description: "",
+                  quantity: "1",
+                  unitPrice: "0.00",
+                  vatRate: String(suggestion.rate),
+                })
+              }
+            >
+              <Plus className="size-4" />
+              Add line
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -470,11 +483,16 @@ export function QuoteForm(props: Props) {
                       />
                     </td>
                     <td className="py-2 pr-3">
-                      <Input
-                        inputMode="decimal"
-                        className="text-right tabular-nums"
+                      <VatRatePicker
                         aria-invalid={!!lineErrors?.vatRate}
                         {...form.register(`lines.${index}.vatRate`)}
+                        onPresetSelect={(rate) =>
+                          form.setValue(
+                            `lines.${index}.vatRate`,
+                            String(rate),
+                            { shouldDirty: true },
+                          )
+                        }
                       />
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">
