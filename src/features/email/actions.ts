@@ -3,10 +3,9 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { env } from "@/env";
 import { logActivity } from "@/lib/activity";
 import { contacts, emailMessages } from "@/lib/db/schema";
-import { isEmailConfigured, sendEmail } from "@/lib/email";
+import { canSendEmail, sendAsUser } from "@/features/mail-accounts/send";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 
 const sendComposedSchema = z.object({
@@ -22,9 +21,10 @@ const sendComposedSchema = z.object({
 export const sendComposedEmailAction = workspaceActionClient
   .inputSchema(sendComposedSchema)
   .action(async ({ parsedInput, ctx }) => {
-    if (!isEmailConfigured()) {
+    const sender = { userId: ctx.userId, workspaceId: ctx.workspaceId };
+    if (!(await canSendEmail(sender))) {
       throw new ActionError(
-        "Email is not configured. Set RESEND_API_KEY and EMAIL_FROM.",
+        "Email is not set up. Connect your mailbox in Settings → Email.",
       );
     }
 
@@ -51,7 +51,7 @@ export const sendComposedEmailAction = workspaceActionClient
 
     let result;
     try {
-      result = await sendEmail({
+      result = await sendAsUser(sender, {
         to: parsedInput.to,
         subject: parsedInput.subject,
         text: parsedInput.body,
@@ -65,7 +65,7 @@ export const sendComposedEmailAction = workspaceActionClient
           workspaceId: ctx.workspaceId,
           direction: "outbound",
           status: "failed",
-          fromEmail: env.EMAIL_FROM ?? "system",
+          fromEmail: "system",
           toEmails: [parsedInput.to.toLowerCase()],
           subject: parsedInput.subject,
           textBody: parsedInput.body,
@@ -89,8 +89,9 @@ export const sendComposedEmailAction = workspaceActionClient
         workspaceId: ctx.workspaceId,
         direction: "outbound",
         status: "sent",
-        messageId: result.id,
-        fromEmail: env.EMAIL_FROM ?? "system",
+        messageId: result.messageId,
+        fromEmail: result.fromEmail,
+        mailAccountId: result.mailAccountId,
         toEmails: [parsedInput.to.toLowerCase()],
         subject: parsedInput.subject,
         textBody: parsedInput.body,
@@ -99,7 +100,7 @@ export const sendComposedEmailAction = workspaceActionClient
         dealId: parsedInput.dealId ?? null,
         userId: ctx.userId,
         inReplyTo: parsedInput.inReplyTo ?? null,
-        threadKey: parsedInput.inReplyTo ?? result.id ?? null,
+        threadKey: parsedInput.inReplyTo ?? result.threadKey ?? null,
       })
       .returning({ id: emailMessages.id });
 

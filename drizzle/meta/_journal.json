@@ -344,6 +344,20 @@
       "when": 1777657575000,
       "tag": "0048_workspace_subscriptions_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1789854226647,
+      "tag": "0049_mail_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1789854229100,
+      "tag": "0050_mail_accounts_rls",
+      "breakpoints": true
     }
   ]
 }

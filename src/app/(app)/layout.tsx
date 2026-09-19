@@ -4,6 +4,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app/app-sidebar";
+import { MailAutoSync } from "@/features/mail-accounts/components/mail-auto-sync";
 import { CommandPalette } from "@/features/command-palette/command-palette";
 import { loadCommandIndex } from "@/features/command-palette/queries";
 import { SearchTrigger } from "@/features/command-palette/search-trigger";
@@ -28,6 +29,7 @@ export default async function AppLayout({
 
   return (
     <SidebarProvider>
+      <MailAutoSync />
       <AppSidebar
         workspaceName={workspaceName}
         userEmail={user.email ?? ""}

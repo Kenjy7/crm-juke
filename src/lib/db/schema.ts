@@ -1233,6 +1233,12 @@ export const emailMessages = pgTable(
     readAt: timestamp({ withTimezone: true }),
     error: text(),
     rawProvider: text(),
+    // Set for mail synced from (or sent through) a connected mailbox —
+    // the provider's own message id, used to act on it in that mailbox.
+    mailAccountId: uuid().references(() => mailAccounts.id, {
+      onDelete: "set null",
+    }),
+    externalId: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1319,10 +1325,49 @@ export const externalCalendars = pgTable(
   ],
 );
 
+export const mailAccountProvider = pgEnum("mail_account_provider", [
+  "microsoft",
+]);
+
+// A user's own mailbox, connected over OAuth. Mail with known contacts is
+// synced into email_messages and CRM mail is sent from this address.
+// Tokens are encrypted at rest (see lib/crypto.ts) and only ever used
+// server-side.
+export const mailAccounts = pgTable(
+  "mail_accounts",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid().notNull(),
+    provider: mailAccountProvider().notNull(),
+    email: text().notNull(),
+    displayName: text(),
+    accessTokenEnc: text().notNull(),
+    refreshTokenEnc: text().notNull(),
+    tokenExpiresAt: timestamp({ withTimezone: true }).notNull(),
+    // Graph delta links (or a pending nextLink while a round is unfinished).
+    inboxSyncLink: text(),
+    sentSyncLink: text(),
+    lastSyncedAt: timestamp({ withTimezone: true }),
+    lastError: text(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("mail_accounts_user_provider_unique").on(
+      t.workspaceId,
+      t.userId,
+      t.provider,
+    ),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type Company = typeof companies.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
+export type MailAccount = typeof mailAccounts.$inferSelect;
 export type Deal = typeof deals.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Note = typeof notes.$inferSelect;

@@ -1,0 +1,251 @@
+import "server-only";
+import { eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { emailMessages, mailAccounts, type MailAccount } from "@/lib/db/schema";
+import { matchContactByEmail } from "@/features/email/match";
+import { getAccessToken, graphFetch, MicrosoftAuthError } from "./microsoft";
+
+// Pulls Inbox + Sent Items through Graph delta queries and stores every
+// message that involves a known contact. Mail with strangers stays in
+// Outlook only — the CRM is not a second mail client.
+//
+// Runs with the service-role db (cron has no user); every write is scoped
+// by the account's workspaceId explicitly.
+
+const INITIAL_LOOKBACK_DAYS = 30;
+const PAGE_SIZE = 50;
+// Bounds one run (~200 messages per folder) to stay inside function time
+// limits. An unfinished round keeps its nextLink and resumes next run.
+const MAX_PAGES_PER_FOLDER = 4;
+
+const SELECT = [
+  "id",
+  "internetMessageId",
+  "conversationId",
+  "subject",
+  "from",
+  "toRecipients",
+  "ccRecipients",
+  "receivedDateTime",
+  "sentDateTime",
+  "isRead",
+  "isDraft",
+  "body",
+].join(",");
+
+type GraphAddress = { emailAddress?: { address?: string; name?: string } };
+
+type GraphMessage = {
+  id: string;
+  "@removed"?: unknown;
+  internetMessageId?: string | null;
+  conversationId?: string | null;
+  subject?: string | null;
+  from?: GraphAddress | null;
+  toRecipients?: GraphAddress[];
+  ccRecipients?: GraphAddress[];
+  receivedDateTime?: string | null;
+  sentDateTime?: string | null;
+  isRead?: boolean;
+  isDraft?: boolean;
+  body?: { contentType?: string; content?: string } | null;
+};
+
+type DeltaPage = {
+  value: GraphMessage[];
+  "@odata.nextLink"?: string;
+  "@odata.deltaLink"?: string;
+};
+
+type Folder = {
+  name: "inbox" | "sentitems";
+  direction: "inbound" | "outbound";
+  linkColumn: "inboxSyncLink" | "sentSyncLink";
+};
+
+const FOLDERS: Folder[] = [
+  { name: "inbox", direction: "inbound", linkColumn: "inboxSyncLink" },
+  { name: "sentitems", direction: "outbound", linkColumn: "sentSyncLink" },
+];
+
+function initialDeltaUrl(folder: Folder["name"]) {
+  const since = new Date(
+    Date.now() - INITIAL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const params = new URLSearchParams({
+    $select: SELECT,
+    $filter: `receivedDateTime ge ${since}`,
+  });
+  return `/me/mailFolders/${folder}/messages/delta?${params.toString()}`;
+}
+
+function addr(a: GraphAddress | null | undefined) {
+  const email = a?.emailAddress?.address?.trim().toLowerCase();
+  return email ? { email, name: a?.emailAddress?.name ?? null } : null;
+}
+
+function htmlToText(html: string) {
+  return html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+async function storeMessage(
+  account: MailAccount,
+  folder: Folder,
+  m: GraphMessage,
+): Promise<boolean> {
+  if (m["@removed"] || m.isDraft || !m.internetMessageId) return false;
+
+  const from = addr(m.from);
+  const to = (m.toRecipients ?? []).map(addr).filter((a) => a !== null);
+  const cc = (m.ccRecipients ?? []).map(addr).filter((a) => a !== null);
+  if (!from) return false;
+
+  // Who is the "other side"? For received mail the sender first, for sent
+  // mail the recipients. Never match on our own address.
+  const own = account.email.toLowerCase();
+  const candidates = (
+    folder.direction === "inbound"
+      ? [from, ...cc, ...to]
+      : [...to, ...cc]
+  )
+    .map((a) => a.email)
+    .filter((e) => e !== own);
+
+  const match = await matchContactByEmail(db, account.workspaceId, candidates);
+  if (!match) return false;
+
+  const isHtml = m.body?.contentType?.toLowerCase() === "html";
+  const content = m.body?.content ?? "";
+  const readAt =
+    folder.direction === "inbound" && m.isRead ? new Date() : null;
+
+  await db
+    .insert(emailMessages)
+    .values({
+      workspaceId: account.workspaceId,
+      direction: folder.direction,
+      status: folder.direction === "inbound" ? "received" : "sent",
+      messageId: m.internetMessageId,
+      threadKey: m.conversationId ?? null,
+      fromEmail: from.email,
+      fromName: from.name,
+      toEmails: to.map((a) => a.email),
+      ccEmails: cc.map((a) => a.email),
+      subject: m.subject ?? null,
+      textBody: isHtml ? htmlToText(content) : content,
+      htmlBody: isHtml ? content : null,
+      sentAt: new Date(
+        (folder.direction === "inbound"
+          ? m.receivedDateTime
+          : m.sentDateTime) ??
+          m.receivedDateTime ??
+          Date.now(),
+      ),
+      contactId: match.id,
+      companyId: match.companyId,
+      userId: folder.direction === "outbound" ? account.userId : null,
+      readAt: folder.direction === "inbound" ? readAt : null,
+      mailAccountId: account.id,
+      externalId: m.id,
+      rawProvider: "microsoft",
+    })
+    .onConflictDoUpdate({
+      target: [emailMessages.workspaceId, emailMessages.messageId],
+      // Already stored (sent from the CRM, or synced before): link it to
+      // the mailbox copy and mirror Outlook's read state.
+      set: {
+        mailAccountId: account.id,
+        externalId: m.id,
+        threadKey: sql`coalesce(${emailMessages.threadKey}, excluded.thread_key)`,
+        ...(folder.direction === "inbound"
+          ? {
+              readAt: m.isRead
+                ? sql`coalesce(${emailMessages.readAt}, now())`
+                : null,
+            }
+          : {}),
+      },
+    });
+  return true;
+}
+
+async function syncFolder(
+  account: MailAccount,
+  accessToken: string,
+  folder: Folder,
+): Promise<number> {
+  let url = account[folder.linkColumn] ?? initialDeltaUrl(folder.name);
+  let stored = 0;
+
+  for (let page = 0; page < MAX_PAGES_PER_FOLDER; page++) {
+    const res = await graphFetch<DeltaPage>(accessToken, url, {
+      prefer: [
+        `odata.maxpagesize=${PAGE_SIZE}`,
+        'outlook.body-content-type="text"',
+      ],
+    });
+    for (const m of res.value) {
+      if (await storeMessage(account, folder, m)) stored++;
+    }
+
+    const next = res["@odata.nextLink"] ?? res["@odata.deltaLink"];
+    if (next) {
+      url = next;
+      await db
+        .update(mailAccounts)
+        .set({ [folder.linkColumn]: next })
+        .where(eq(mailAccounts.id, account.id));
+    }
+    if (!res["@odata.nextLink"]) break;
+  }
+  return stored;
+}
+
+export type SyncResult = { stored: number; error?: string };
+
+export async function syncMailAccount(account: MailAccount): Promise<SyncResult> {
+  try {
+    const accessToken = await getAccessToken(account);
+    let stored = 0;
+    for (const folder of FOLDERS) {
+      stored += await syncFolder(account, accessToken, folder);
+    }
+    await db
+      .update(mailAccounts)
+      .set({ lastSyncedAt: new Date(), lastError: null })
+      .where(eq(mailAccounts.id, account.id));
+    return { stored };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Sync failed";
+    // A delta link can expire (Graph returns 410) — restart from scratch.
+    const reset = message.includes("Graph 410")
+      ? { inboxSyncLink: null, sentSyncLink: null }
+      : {};
+    // A rejected refresh token means the user must connect again.
+    const lastError =
+      e instanceof MicrosoftAuthError ? `Reconnect needed: ${message}` : message;
+    await db
+      .update(mailAccounts)
+      .set({ ...reset, lastError: lastError.slice(0, 500) })
+      .where(eq(mailAccounts.id, account.id));
+    return { stored: 0, error: message };
+  }
+}
+
+export async function syncAllMailAccounts() {
+  const accounts = await db.select().from(mailAccounts);
+  const results = [];
+  for (const account of accounts) {
+    results.push({ id: account.id, ...(await syncMailAccount(account)) });
+  }
+  return results;
+}

@@ -12,6 +12,7 @@ const SECTIONS = [
       { href: "/settings/members", label: "Members" },
       { href: "/settings/issuer", label: "Issuer" },
       { href: "/settings/profile", label: "Profile" },
+      { href: "/settings/email", label: "Email" },
     ],
   },
   {

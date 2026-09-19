@@ -16,6 +16,10 @@ export const env = createEnv({
     STORECOVE_API_TOKEN: z.string().min(1).optional(),
     STORECOVE_API_BASE: z.url().optional(),
     EMAIL_INBOUND_SECRET: z.string().min(1).optional(),
+    MICROSOFT_CLIENT_ID: z.string().min(1).optional(),
+    MICROSOFT_CLIENT_SECRET: z.string().min(1).optional(),
+    MICROSOFT_TENANT_ID: z.string().min(1).optional(),
+    MAIL_TOKEN_KEY: z.string().min(1).optional(),
     SENTRY_AUTH_TOKEN: z.string().min(1).optional(),
   },
   client: {
@@ -38,6 +42,10 @@ export const env = createEnv({
     STORECOVE_API_TOKEN: process.env.STORECOVE_API_TOKEN,
     STORECOVE_API_BASE: process.env.STORECOVE_API_BASE,
     EMAIL_INBOUND_SECRET: process.env.EMAIL_INBOUND_SECRET,
+    MICROSOFT_CLIENT_ID: process.env.MICROSOFT_CLIENT_ID,
+    MICROSOFT_CLIENT_SECRET: process.env.MICROSOFT_CLIENT_SECRET,
+    MICROSOFT_TENANT_ID: process.env.MICROSOFT_TENANT_ID,
+    MAIL_TOKEN_KEY: process.env.MAIL_TOKEN_KEY,
     SENTRY_AUTH_TOKEN: process.env.SENTRY_AUTH_TOKEN,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:

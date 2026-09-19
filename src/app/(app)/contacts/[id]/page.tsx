@@ -15,7 +15,7 @@ import { EmailDrafter } from "@/features/ai/components/email-drafter";
 import { EmailComposer } from "@/features/email/components/email-composer";
 import { EmailThread } from "@/features/email/components/email-thread";
 import { listEmailsForContact } from "@/features/email/queries";
-import { isEmailConfigured } from "@/lib/email";
+import { canCurrentUserSendEmail } from "@/features/mail-accounts/queries";
 import { RecordSummaryPanel } from "@/features/ai/components/record-summary-panel";
 import { listCompaniesForSelect } from "@/features/companies/queries";
 import { ContactFormDialog } from "@/features/contacts/components/contact-form-dialog";
@@ -116,7 +116,7 @@ export default async function ContactDetailPage({
               contactId={contact.id}
               companyId={contact.companyId ?? undefined}
               defaultTo={contact.email ?? undefined}
-              emailConfigured={isEmailConfigured()}
+              emailConfigured={await canCurrentUserSendEmail()}
             />
             <EmailDrafter
               contactId={contact.id}

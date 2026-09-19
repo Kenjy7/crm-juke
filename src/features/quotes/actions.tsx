@@ -7,7 +7,7 @@ import { z } from "zod";
 import { logActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { quoteLines, quotes } from "@/lib/db/schema";
-import { isEmailConfigured, sendEmail } from "@/lib/email";
+import { canSendEmail, sendAsUser } from "@/features/mail-accounts/send";
 import { renderPdfToBuffer } from "@/lib/pdf";
 import {
   actionClient,
@@ -262,9 +262,10 @@ const sendQuoteSchema = z.object({
 export const sendQuoteAction = workspaceActionClient
   .inputSchema(sendQuoteSchema)
   .action(async ({ parsedInput, ctx }) => {
-    if (!isEmailConfigured()) {
+    const sender = { userId: ctx.userId, workspaceId: ctx.workspaceId };
+    if (!(await canSendEmail(sender))) {
       throw new ActionError(
-        "Email is not configured. Set RESEND_API_KEY and EMAIL_FROM.",
+        "Email is not set up. Connect your mailbox in Settings → Email.",
       );
     }
 
@@ -288,7 +289,7 @@ export const sendQuoteAction = workspaceActionClient
 
     const pdf = await renderPdfToBuffer(<QuoteDocument quote={quote} />);
 
-    await sendEmail({
+    await sendAsUser(sender, {
       to: parsedInput.to,
       subject: parsedInput.subject,
       text: parsedInput.body,

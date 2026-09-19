@@ -11,14 +11,14 @@ export default async function InboxPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Inbox"
-        description="Two-way email tied to your contacts."
+        description="Mail with your contacts, synced from Outlook."
       />
 
       {rows.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title="No emails yet"
-          description="Forward your inbound email to /api/webhooks/email/inbound to start logging conversations on contacts."
+          description="Connect your Outlook mailbox in Settings → Email. Mail with your contacts will show up here."
         />
       ) : (
         <InboxList rows={rows} />

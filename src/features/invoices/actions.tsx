@@ -14,7 +14,7 @@ import {
   timeEntries,
   workspaces,
 } from "@/lib/db/schema";
-import { isEmailConfigured, sendEmail } from "@/lib/email";
+import { canSendEmail, sendAsUser } from "@/features/mail-accounts/send";
 import { renderPdfToBuffer } from "@/lib/pdf";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { env } from "@/env";
@@ -368,9 +368,10 @@ const sendInvoiceSchema = z.object({
 export const sendInvoiceAction = workspaceActionClient
   .inputSchema(sendInvoiceSchema)
   .action(async ({ parsedInput, ctx }) => {
-    if (!isEmailConfigured()) {
+    const sender = { userId: ctx.userId, workspaceId: ctx.workspaceId };
+    if (!(await canSendEmail(sender))) {
       throw new ActionError(
-        "Email is not configured. Set RESEND_API_KEY and EMAIL_FROM.",
+        "Email is not set up. Connect your mailbox in Settings → Email.",
       );
     }
 
@@ -397,7 +398,7 @@ export const sendInvoiceAction = workspaceActionClient
 
     const pdf = await renderPdfToBuffer(<InvoiceDocument invoice={invoice} />);
 
-    await sendEmail({
+    await sendAsUser(sender, {
       to: parsedInput.to,
       subject: parsedInput.subject,
       text: parsedInput.body,

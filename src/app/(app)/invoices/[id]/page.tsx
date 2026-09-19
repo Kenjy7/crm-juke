@@ -25,7 +25,7 @@ import { isStorageConfigured } from "@/lib/supabase/admin";
 import { computeInvoice } from "@/features/invoices/totals";
 import { EntityTags } from "@/features/tags/components/entity-tags";
 import { COUNTRY_NAMES } from "@/lib/countries";
-import { isEmailConfigured } from "@/lib/email";
+import { canCurrentUserSendEmail } from "@/features/mail-accounts/queries";
 import { formatCents, formatDateString } from "@/lib/format";
 import { isStripeConfigured } from "@/lib/stripe";
 import { env } from "@/env";
@@ -158,7 +158,7 @@ export default async function InvoiceDetailPage({
                   ? `\n\nPay online: ${invoice.stripePaymentLinkUrl}`
                   : ""
               }\n\nKind regards`}
-              emailConfigured={isEmailConfigured()}
+              emailConfigured={await canCurrentUserSendEmail()}
             />
             <InvoiceStatusMenu id={invoice.id} current={invoice.status} />
             <InvoiceDeleteButton id={invoice.id} />

@@ -24,7 +24,7 @@ import { getQuote } from "@/features/quotes/queries";
 import { computeQuote } from "@/features/quotes/totals";
 import { suggestVatRate } from "@/features/quotes/vat";
 import { COUNTRY_NAMES } from "@/lib/countries";
-import { isEmailConfigured } from "@/lib/email";
+import { canCurrentUserSendEmail } from "@/features/mail-accounts/queries";
 import { env } from "@/env";
 import { formatCents, formatDateString } from "@/lib/format";
 
@@ -136,7 +136,7 @@ export default async function QuoteDetailPage({
                   ? `\n\nYou can also view and accept it online: ${env.NEXT_PUBLIC_APP_URL}/q/${quote.publicToken}`
                   : ""
               }\n\nLet us know if you have any questions.\n\nKind regards`}
-              emailConfigured={isEmailConfigured()}
+              emailConfigured={await canCurrentUserSendEmail()}
             />
             <QuoteStatusMenu id={quote.id} current={quote.status} />
             <ConvertFromQuoteButton
