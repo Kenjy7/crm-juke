@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  BarChart3,
   Briefcase,
   Building2,
   CheckSquare,
@@ -40,7 +39,6 @@ const NAV = [
   { href: "/quotes", label: "Quotes", icon: FileText },
   { href: "/invoices", label: "Invoices", icon: Receipt },
   { href: "/tasks", label: "Tasks", icon: CheckSquare },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/settings/workspace", label: "Settings", icon: Settings },
 ] as const;
 

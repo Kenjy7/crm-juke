@@ -3,7 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 
 // Paths that must be reachable without a Supabase session.
-// - "/", /pricing, /privacy, /terms — marketing surfaces.
 // - /login, /signup, /reset-password, /update-password, /auth — auth UI.
 // - /api/webhooks, /api/cron — third-party callers (Stripe, email providers,
 //   Vercel Cron) cannot present user cookies; they auth via signed bodies
@@ -15,9 +14,6 @@ const PUBLIC_PATH_PREFIXES = [
   "/reset-password",
   "/update-password",
   "/auth",
-  "/pricing",
-  "/privacy",
-  "/terms",
   "/invite/",
   "/api/webhooks",
   "/api/cron",
@@ -29,7 +25,6 @@ const PUBLIC_PATH_PREFIXES = [
 ];
 
 function isPublicPath(pathname: string): boolean {
-  if (pathname === "/") return true;
   return PUBLIC_PATH_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
@@ -72,8 +67,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // Authed users hitting auth pages or the marketing landing get sent to
-  // their dashboard.
+  // Authed users hitting auth pages or the root get sent to their dashboard.
   if (
     user &&
     (pathname === "/login" || pathname === "/signup" || pathname === "/")

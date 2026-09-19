@@ -1,10 +1,8 @@
 "use client";
 
 import {
-  BarChart3,
   Briefcase,
   Building2,
-  CalendarDays,
   CheckSquare,
   Clock,
   FileText,
@@ -37,7 +35,6 @@ const NAV_GROUPS = [
       { href: "/search", label: "Search", icon: Search },
       { href: "/inbox", label: "Inbox", icon: Inbox },
       { href: "/tasks", label: "Tasks", icon: CheckSquare },
-      { href: "/calendar", label: "Calendar", icon: CalendarDays },
     ],
   },
   {
@@ -57,10 +54,6 @@ const NAV_GROUPS = [
       { href: "/recurring", label: "Recurring", icon: RefreshCw },
       { href: "/time", label: "Time", icon: Clock },
     ],
-  },
-  {
-    label: "Insights",
-    items: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }],
   },
 ] as const;
 
