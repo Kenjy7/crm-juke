@@ -41,6 +41,7 @@ export type DashboardStats = {
   pipelineValueCents: bigint;
   wonThisMonthCents: bigint;
   tasksDueCount: number;
+  newLeadCount: number;
 };
 
 const DAY_MS = 86_400_000;
@@ -60,7 +61,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     .slice(0, 10);
 
   return withRLS(user.id, async (tx) => {
-    const [pipelineRow, wonRow, taskRow] = await Promise.all([
+    const [pipelineRow, wonRow, taskRow, leadRow] = await Promise.all([
       tx
         .select({
           count: sql<number>`count(*)::int`,
@@ -94,6 +95,13 @@ export async function getDashboardStats(): Promise<DashboardStats> {
             lte(tasks.dueDate, endOfWeekIso),
           ),
         ),
+      // Leads nobody has followed up on yet.
+      tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(contacts)
+        .where(
+          and(isNull(contacts.deletedAt), eq(contacts.leadStatus, "new")),
+        ),
     ]);
 
     return {
@@ -101,6 +109,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       pipelineValueCents: BigInt(pipelineRow[0]?.valueCents ?? 0),
       wonThisMonthCents: BigInt(wonRow[0]?.valueCents ?? 0),
       tasksDueCount: taskRow[0]?.count ?? 0,
+      newLeadCount: leadRow[0]?.count ?? 0,
     };
   });
 }

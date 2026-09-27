@@ -94,7 +94,7 @@ export function DealStageMenu({
             <DropdownMenuItem
               key={s}
               disabled={s === current}
-              onSelect={() => handleSelect(s)}
+              onClick={() => handleSelect(s)}
             >
               {STAGE_LABELS[s]}
               {s === current && (

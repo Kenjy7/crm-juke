@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import { notes } from "@/lib/db/schema";
@@ -22,6 +22,6 @@ export async function listNotesFor(
       .select()
       .from(notes)
       .where(eq(column, relatedId))
-      .orderBy(desc(notes.createdAt)),
+      .orderBy(desc(notes.occurredAt), desc(notes.createdAt)),
   );
 }

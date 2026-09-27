@@ -1,12 +1,41 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { requireUser, requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { companies, deals, quotes, workspaces } from "@/lib/db/schema";
+import {
+  companies,
+  deals,
+  pipelineStages,
+  quotes,
+  workspaces,
+} from "@/lib/db/schema";
 import type { DealStage } from "@/features/deals/schemas";
 import type { QuoteStatus } from "@/features/quotes/schemas";
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+const OPEN_STAGES: DealStage[] = ["new", "qualified", "proposal"];
+
+// Fallback win probability per legacy stage, used when a deal isn't on a
+// custom pipeline (stageId null) or its stage was deleted. Custom pipeline
+// stages carry their own `probability`, which always wins.
+const FALLBACK_PROBABILITY: Record<DealStage, number> = {
+  new: 10,
+  qualified: 30,
+  proposal: 60,
+  won: 100,
+  lost: 0,
+};
+
+// A won deal's revenue belongs to the month it closed. `closedAt` is only
+// set from the moment stage changes started recording it, so fall back to
+// `updatedAt` for older rows — but never to "now", which is what reading
+// updatedAt alone would effectively do after any later edit.
+const closedAtExpr = sql<Date>`coalesce(${deals.closedAt}, ${deals.updatedAt})`;
+
+function weightCents(valueCents: bigint, probabilityPct: number): bigint {
+  return (valueCents * BigInt(Math.round(probabilityPct))) / 100n;
+}
 
 function monthsAgo(n: number): Date {
   const d = new Date();
@@ -64,18 +93,54 @@ export type AnalyticsHeadline = {
   averageDaysToClose: number | null;
 };
 
+export type ForecastPoint = {
+  key: string;
+  label: string;
+  /** Deal value discounted by each deal's stage probability. */
+  weightedCents: bigint;
+  /** Undiscounted value — everything closing that month if it all lands. */
+  bestCaseCents: bigint;
+  count: number;
+};
+
+export type ForecastSummary = {
+  months: ForecastPoint[];
+  weightedTotalCents: bigint;
+  bestCaseTotalCents: bigint;
+  /** Open deals with no expected close date — invisible to the forecast. */
+  unscheduledCents: bigint;
+  unscheduledCount: number;
+  /** Open deals whose expected close date has already passed. */
+  overdueCents: bigint;
+  overdueCount: number;
+  /** Average won revenue per month over completed months (history). */
+  runRateCents: bigint;
+  runRateMonths: number;
+  /** Last 3 completed months vs the 3 before them, in percent. */
+  trendPct: number | null;
+};
+
+export type TeamMemberPerformance = {
+  userId: string | null;
+  label: string;
+  wonCents: bigint;
+  wonCount: number;
+  lostCount: number;
+  winRatePct: number;
+  openPipelineCents: bigint;
+  openCount: number;
+  weightedForecastCents: bigint;
+  avgDaysToClose: number | null;
+};
+
 export type AnalyticsData = {
   currency: string;
   availableCurrencies: string[];
   headline: AnalyticsHeadline;
   pipelineByStage: { stage: DealStage; count: number; valueCents: bigint }[];
   wonByMonth: { key: string; label: string; valueCents: bigint; count: number }[];
-  forecastByMonth: {
-    key: string;
-    label: string;
-    valueCents: bigint;
-    count: number;
-  }[];
+  forecast: ForecastSummary;
+  team: TeamMemberPerformance[];
   closeReasons: {
     reason: string;
     won: number;
@@ -141,8 +206,10 @@ export async function loadAnalytics(opts: {
 
     const [
       pipelineRows,
-      wonRecentRows,
-      forecastRows,
+      closedRecentRows,
+      openRows,
+      stageProbabilityRows,
+      memberRows,
       closeReasonRows,
       quoteRows,
       topCustomerRows,
@@ -157,30 +224,39 @@ export async function loadAnalytics(opts: {
         .where(and(isNull(deals.deletedAt), eq(deals.currency, currency)))
         .groupBy(deals.stage),
 
-      // Won deals over the last 12 months. YTD is a strict subset of this
-      // window (yearStart is always >= sixMonthsAgo), so we filter once on
-      // the client to derive `wonAllRows` instead of running a second SQL
-      // query for the same rows.
+      // Deals closed (won or lost) over the last 12 months. YTD is a strict
+      // subset of this window, so we filter once on the client to derive the
+      // YTD rows instead of running a second SQL query for the same data.
+      // Lost rows come along for the per-rep win rate.
       tx
         .select({
+          ownerId: deals.ownerId,
+          stage: deals.stage,
           valueCents: deals.valueCents,
           createdAt: deals.createdAt,
-          updatedAt: deals.updatedAt,
+          closedAt: closedAtExpr,
         })
         .from(deals)
         .where(
           and(
             isNull(deals.deletedAt),
-            eq(deals.stage, "won"),
+            inArray(deals.stage, ["won", "lost"]),
             eq(deals.currency, currency),
-            gte(deals.updatedAt, sixMonthsAgo),
+            // The bound value needs an explicit type: inside a raw `sql`
+            // template Drizzle has no column to infer one from, and the
+            // driver refuses to serialise a bare Date.
+            sql`${closedAtExpr} >= ${sixMonthsAgo.toISOString()}::timestamptz`,
           ),
         ),
 
-      // Open deals with an expected close date within the next 6 months —
-      // the forecast.
+      // Every open deal — feeds the forecast (those with an expected close
+      // date inside the window), the per-rep pipeline, and the count of
+      // deals that carry no date at all.
       tx
         .select({
+          ownerId: deals.ownerId,
+          stage: deals.stage,
+          stageId: deals.stageId,
           valueCents: deals.valueCents,
           expectedCloseDate: deals.expectedCloseDate,
         })
@@ -188,12 +264,24 @@ export async function loadAnalytics(opts: {
         .where(
           and(
             isNull(deals.deletedAt),
-            inArray(deals.stage, ["new", "qualified", "proposal"]),
+            inArray(deals.stage, OPEN_STAGES),
             eq(deals.currency, currency),
-            isNotNull(deals.expectedCloseDate),
-            lte(deals.expectedCloseDate, forecastEnd.toISOString().slice(0, 10)),
           ),
         ),
+
+      tx
+        .select({
+          id: pipelineStages.id,
+          probability: pipelineStages.probability,
+        })
+        .from(pipelineStages)
+        .where(eq(pipelineStages.workspaceId, workspaceId)),
+
+      // Member emails for the team report. The same RPC the members page
+      // uses — run inside this transaction so we don't nest withRLS.
+      tx.execute<{ user_id: string; email: string }>(
+        sql`SELECT user_id, email FROM public.list_workspace_members(${workspaceId}::uuid)`,
+      ),
 
       // Won/lost deals grouped by close reason — for the playbook.
       tx
@@ -244,14 +332,22 @@ export async function loadAnalytics(opts: {
         .limit(10),
     ]);
 
+    // Normalise the rows the driver hands back: `closedAt` comes from a raw
+    // SQL expression, so Drizzle's timestamp parser doesn't run on it.
+    const closedRows = closedRecentRows.map((r) => ({
+      ...r,
+      closedAt:
+        r.closedAt instanceof Date ? r.closedAt : new Date(r.closedAt),
+    }));
+    const wonRecentRows = closedRows.filter((r) => r.stage === "won");
+
     // Headline numbers ---------------------------------------------------
-    const openStages: DealStage[] = ["new", "qualified", "proposal"];
     const openPipelineCents = pipelineRows
-      .filter((r) => openStages.includes(r.stage))
+      .filter((r) => OPEN_STAGES.includes(r.stage))
       .reduce((sum, r) => sum + BigInt(r.valueCents ?? 0), 0n);
 
     const totalDealsOpen = pipelineRows
-      .filter((r) => openStages.includes(r.stage))
+      .filter((r) => OPEN_STAGES.includes(r.stage))
       .reduce((sum, r) => sum + r.count, 0);
 
     const wonCount = pipelineRows.find((r) => r.stage === "won")?.count ?? 0;
@@ -262,9 +358,7 @@ export async function loadAnalytics(opts: {
         : 0;
 
     // YTD subset — derived from the 12-month window we already fetched.
-    const wonAllRows = wonRecentRows.filter(
-      (r) => r.updatedAt >= yearStart,
-    );
+    const wonAllRows = wonRecentRows.filter((r) => r.closedAt >= yearStart);
 
     const wonYtdCents = wonAllRows.reduce(
       (sum, r) => sum + r.valueCents,
@@ -282,7 +376,7 @@ export async function loadAnalytics(opts: {
             wonAllRows.reduce(
               (sum, r) =>
                 sum +
-                (r.updatedAt.getTime() - r.createdAt.getTime()) / MS_PER_DAY,
+                (r.closedAt.getTime() - r.createdAt.getTime()) / MS_PER_DAY,
               0,
             ) / wonAllRows.length,
           )
@@ -311,7 +405,7 @@ export async function loadAnalytics(opts: {
       monthMap.set(m.key, { valueCents: 0n, count: 0 });
     }
     for (const row of wonRecentRows) {
-      const key = monthKey(row.updatedAt);
+      const key = monthKey(row.closedAt);
       const bucket = monthMap.get(key);
       if (bucket) {
         bucket.valueCents += row.valueCents;
@@ -320,24 +414,192 @@ export async function loadAnalytics(opts: {
     }
 
     // Forecast (next 6 months including current) ----------------------
+    //
+    // Two numbers per month, because one alone misleads: the best case (every
+    // open deal lands at full value) and the weighted case (each deal counted
+    // at its stage's win probability). Reality lands between them, and the
+    // run rate below says which end history supports.
+    const probabilityByStageId = new Map(
+      stageProbabilityRows.map((s) => [s.id, s.probability]),
+    );
+    const probabilityOf = (row: {
+      stage: DealStage;
+      stageId: string | null;
+    }): number =>
+      (row.stageId ? probabilityByStageId.get(row.stageId) : undefined) ??
+      FALLBACK_PROBABILITY[row.stage];
+
     const forecastSeries = buildForwardMonthSeries(6);
     const forecastMap = new Map<
       string,
-      { valueCents: bigint; count: number }
+      { weightedCents: bigint; bestCaseCents: bigint; count: number }
     >();
     for (const m of forecastSeries) {
-      forecastMap.set(m.key, { valueCents: 0n, count: 0 });
+      forecastMap.set(m.key, {
+        weightedCents: 0n,
+        bestCaseCents: 0n,
+        count: 0,
+      });
     }
-    for (const row of forecastRows) {
-      if (!row.expectedCloseDate) continue;
-      const d = new Date(row.expectedCloseDate + "T00:00:00Z");
-      const key = monthKey(d);
-      const bucket = forecastMap.get(key);
-      if (bucket) {
-        bucket.valueCents += row.valueCents;
-        bucket.count += 1;
+
+    let unscheduledCents = 0n;
+    let unscheduledCount = 0;
+    let overdueCents = 0n;
+    let overdueCount = 0;
+    const forecastCutoff = forecastEnd.toISOString().slice(0, 10);
+
+    for (const row of openRows) {
+      if (!row.expectedCloseDate) {
+        unscheduledCents += row.valueCents;
+        unscheduledCount += 1;
+        continue;
+      }
+      if (row.expectedCloseDate > forecastCutoff) continue;
+      const bucket = forecastMap.get(
+        monthKey(new Date(row.expectedCloseDate + "T00:00:00Z")),
+      );
+      // Expected close date already gone by — the deal is still open, so it
+      // belongs to nobody's month. Counted separately rather than dropped,
+      // because a pile of slipped deals is exactly what a forecast hides.
+      if (!bucket) {
+        overdueCents += row.valueCents;
+        overdueCount += 1;
+        continue;
+      }
+      bucket.weightedCents += weightCents(row.valueCents, probabilityOf(row));
+      bucket.bestCaseCents += row.valueCents;
+      bucket.count += 1;
+    }
+
+    const forecastMonths: ForecastPoint[] = forecastSeries.map((m) => ({
+      key: m.key,
+      label: m.label,
+      ...forecastMap.get(m.key)!,
+    }));
+
+    // Historical baseline: what the team actually closes per month. Only
+    // completed months count — including the running month would drag the
+    // average down by however far into it we are.
+    const currentKey = monthKey(new Date());
+    const completedMonths = monthSeries.filter((m) => m.key !== currentKey);
+    const completedTotals = completedMonths.map(
+      (m) => monthMap.get(m.key)?.valueCents ?? 0n,
+    );
+    const runRateCents =
+      completedTotals.length > 0
+        ? completedTotals.reduce((sum, v) => sum + v, 0n) /
+          BigInt(completedTotals.length)
+        : 0n;
+
+    // Trend: the last 3 completed months against the 3 before them.
+    const last3 = completedTotals.slice(-3).reduce((s, v) => s + v, 0n);
+    const prev3 = completedTotals.slice(-6, -3).reduce((s, v) => s + v, 0n);
+    const trendPct =
+      prev3 > 0n
+        ? Math.round((Number(last3 - prev3) / Number(prev3)) * 100)
+        : null;
+
+    const forecast: ForecastSummary = {
+      months: forecastMonths,
+      weightedTotalCents: forecastMonths.reduce(
+        (sum, m) => sum + m.weightedCents,
+        0n,
+      ),
+      bestCaseTotalCents: forecastMonths.reduce(
+        (sum, m) => sum + m.bestCaseCents,
+        0n,
+      ),
+      unscheduledCents,
+      unscheduledCount,
+      overdueCents,
+      overdueCount,
+      runRateCents,
+      runRateMonths: completedTotals.length,
+      trendPct,
+    };
+
+    // Sales team performance --------------------------------------------
+    const emailByUserId = new Map(
+      memberRows.map((r) => [r.user_id, r.email]),
+    );
+    type TeamAccumulator = {
+      wonCents: bigint;
+      wonCount: number;
+      lostCount: number;
+      openPipelineCents: bigint;
+      openCount: number;
+      weightedForecastCents: bigint;
+      daysToCloseTotal: number;
+    };
+    const teamMap = new Map<string, TeamAccumulator>();
+    const teamBucket = (ownerId: string | null): TeamAccumulator => {
+      const key = ownerId ?? "";
+      let bucket = teamMap.get(key);
+      if (!bucket) {
+        bucket = {
+          wonCents: 0n,
+          wonCount: 0,
+          lostCount: 0,
+          openPipelineCents: 0n,
+          openCount: 0,
+          weightedForecastCents: 0n,
+          daysToCloseTotal: 0,
+        };
+        teamMap.set(key, bucket);
+      }
+      return bucket;
+    };
+
+    // Won/lost over the same 12-month window as the rest of this page.
+    for (const row of closedRows) {
+      const bucket = teamBucket(row.ownerId);
+      if (row.stage === "won") {
+        bucket.wonCents += row.valueCents;
+        bucket.wonCount += 1;
+        bucket.daysToCloseTotal +=
+          (row.closedAt.getTime() - row.createdAt.getTime()) / MS_PER_DAY;
+      } else {
+        bucket.lostCount += 1;
       }
     }
+    for (const row of openRows) {
+      const bucket = teamBucket(row.ownerId);
+      bucket.openPipelineCents += row.valueCents;
+      bucket.openCount += 1;
+      bucket.weightedForecastCents += weightCents(
+        row.valueCents,
+        probabilityOf(row),
+      );
+    }
+
+    const team: TeamMemberPerformance[] = [...teamMap.entries()]
+      .map(([key, b]) => {
+        const userId = key === "" ? null : key;
+        const closed = b.wonCount + b.lostCount;
+        return {
+          userId,
+          label:
+            userId === null
+              ? "Unassigned"
+              : (emailByUserId.get(userId) ?? "Former member"),
+          wonCents: b.wonCents,
+          wonCount: b.wonCount,
+          lostCount: b.lostCount,
+          winRatePct: closed > 0 ? Math.round((b.wonCount / closed) * 100) : 0,
+          openPipelineCents: b.openPipelineCents,
+          openCount: b.openCount,
+          weightedForecastCents: b.weightedForecastCents,
+          avgDaysToClose:
+            b.wonCount > 0
+              ? Math.round(b.daysToCloseTotal / b.wonCount)
+              : null,
+        };
+      })
+      .sort((a, b) =>
+        a.wonCents === b.wonCents
+          ? Number(b.openPipelineCents - a.openPipelineCents)
+          : Number(b.wonCents - a.wonCents),
+      );
 
     // Close reasons aggregation -----------------------------------------
     const reasonMap = new Map<
@@ -388,12 +650,8 @@ export async function loadAnalytics(opts: {
         valueCents: monthMap.get(m.key)!.valueCents,
         count: monthMap.get(m.key)!.count,
       })),
-      forecastByMonth: forecastSeries.map((m) => ({
-        key: m.key,
-        label: m.label,
-        valueCents: forecastMap.get(m.key)!.valueCents,
-        count: forecastMap.get(m.key)!.count,
-      })),
+      forecast,
+      team,
       closeReasons,
       quotesByStatus: quoteRows.map((r) => ({
         status: r.status,

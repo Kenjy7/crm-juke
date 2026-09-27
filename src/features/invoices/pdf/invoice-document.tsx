@@ -15,7 +15,7 @@ const styles = StyleSheet.create({
     fontFamily: "Helvetica",
     fontSize: 10,
     padding: 40,
-    color: "#0f172a",
+    color: "#0e1c16",
   },
   header: {
     flexDirection: "row",
@@ -25,11 +25,11 @@ const styles = StyleSheet.create({
   brand: {
     fontSize: 16,
     fontFamily: "Helvetica-Bold",
-    color: "#0f172a",
+    color: "#0e1c16",
   },
   small: {
     fontSize: 9,
-    color: "#475569",
+    color: "#45524b",
     lineHeight: 1.4,
   },
   metaBlock: {
@@ -42,14 +42,14 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 8,
-    color: "#64748b",
+    color: "#67746c",
     textTransform: "uppercase",
     letterSpacing: 0.5,
     marginBottom: 4,
   },
   text: {
     fontSize: 10,
-    color: "#0f172a",
+    color: "#0e1c16",
     lineHeight: 1.4,
   },
   bold: {
@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
   },
   hr: {
     borderBottomWidth: 1,
-    borderBottomColor: "#e2e8f0",
+    borderBottomColor: "#e5eae7",
     marginVertical: 12,
   },
   table: {
@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
   },
   rowHead: {
     flexDirection: "row",
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#f3f7f5",
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: 2,
@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: "#f3f7f5",
   },
   cellDesc: { flex: 4 },
   cellNum: { flex: 1, textAlign: "right" },
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   totalsLabel: {
     width: 140,
     textAlign: "right",
-    color: "#475569",
+    color: "#45524b",
   },
   totalsValue: {
     width: 100,
@@ -102,20 +102,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     marginTop: 6,
     borderTopWidth: 1,
-    borderTopColor: "#0f172a",
+    borderTopColor: "#0e1c16",
   },
   footer: {
     marginTop: 32,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
+    borderTopColor: "#e5eae7",
     fontSize: 9,
-    color: "#475569",
+    color: "#45524b",
     lineHeight: 1.5,
   },
   paidStamp: {
-    backgroundColor: "#ecfdf5",
-    color: "#047857",
+    backgroundColor: "#eef4f1",
+    color: "#0c6b50",
     fontSize: 11,
     fontFamily: "Helvetica-Bold",
     paddingVertical: 6,

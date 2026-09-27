@@ -2,9 +2,7 @@ import "server-only";
 import type { db } from "@/lib/db";
 import { activities } from "@/lib/db/schema";
 
-type Tx =
-  | Parameters<Parameters<typeof db.transaction>[0]>[0]
-  | typeof db;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db;
 
 type Verb =
   | "created"
@@ -23,7 +21,8 @@ type ObjectType =
   | "task"
   | "note"
   | "quote"
-  | "invoice";
+  | "invoice"
+  | "ticket";
 
 export async function logActivity(
   tx: Tx,

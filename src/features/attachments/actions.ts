@@ -12,6 +12,14 @@ import {
 } from "@/lib/supabase/admin";
 import { idSchema } from "./schemas";
 
+const PATH_FOR = {
+  company: "/companies",
+  contact: "/contacts",
+  deal: "/deals",
+  quote: "/quotes",
+  invoice: "/invoices",
+} as const;
+
 const signDownloadSchema = z.object({
   id: z.uuid(),
 });
@@ -83,6 +91,6 @@ export const deleteAttachmentAction = workspaceActionClient
         ),
       );
 
-    revalidatePath(`/${row.entity}s/${row.entityId}`);
+    revalidatePath(`${PATH_FOR[row.entity]}/${row.entityId}`);
     return { id: row.id };
   });

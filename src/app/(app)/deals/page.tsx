@@ -10,6 +10,7 @@ import { DealFormDialog } from "@/features/deals/components/deal-form-dialog";
 import { DealsTable } from "@/features/deals/components/deals-table";
 import { STAGE_LABELS } from "@/features/deals/components/stage-badge";
 import { listDeals } from "@/features/deals/queries";
+import { listMembersForSelect } from "@/features/members/queries";
 import { DEAL_STAGES, type DealStage } from "@/features/deals/schemas";
 import { SavedViewsMenu } from "@/features/saved-views/components/saved-views-menu";
 import { listSavedViewsFor } from "@/features/saved-views/queries";
@@ -48,6 +49,7 @@ export default async function DealsPage({
     allTags,
     customFieldDefinitions,
     tagsByDeal,
+    members,
   ] = await Promise.all([
     listDeals(),
     stage || hasTagFilter
@@ -62,6 +64,7 @@ export default async function DealsPage({
     listTags(),
     listDefinitionsFor("deal"),
     getAllTagsByEntity("deal"),
+    listMembersForSelect(),
   ]);
 
   const rows = filteredRows ?? allRows;
@@ -74,14 +77,9 @@ export default async function DealsPage({
     { new: 0, qualified: 0, proposal: 0, won: 0, lost: 0 },
   );
 
-  const totalCents = rows.reduce(
-    (sum, { deal }) => sum + deal.valueCents,
-    0n,
-  );
+  const totalCents = rows.reduce((sum, { deal }) => sum + deal.valueCents, 0n);
 
-  const tagSuffix = hasTagFilter
-    ? `?tags=${tagIds.join(",")}`
-    : "";
+  const tagSuffix = hasTagFilter ? `?tags=${tagIds.join(",")}` : "";
 
   return (
     <div className="flex flex-col gap-6">
@@ -101,6 +99,7 @@ export default async function DealsPage({
             mode="create"
             companies={companies}
             contacts={contacts}
+            members={members}
             customFieldDefinitions={customFieldDefinitions}
           >
             <Button>
@@ -132,17 +131,11 @@ export default async function DealsPage({
               })),
             ]}
           />
-          <SavedViewsMenu
-            entity="deal"
-            basePath="/deals"
-            views={savedViews}
-          />
+          <SavedViewsMenu entity="deal" basePath="/deals" views={savedViews} />
         </div>
       )}
 
-      {allTags.length > 0 && (
-        <TagFilter tags={allTags} selectedIds={tagIds} />
-      )}
+      {allTags.length > 0 && <TagFilter tags={allTags} selectedIds={tagIds} />}
 
       {allRows.length === 0 ? (
         <EmptyState
@@ -154,6 +147,7 @@ export default async function DealsPage({
               mode="create"
               companies={companies}
               contacts={contacts}
+              members={members}
             >
               <Button variant="outline">
                 <Plus className="size-4" />
@@ -177,6 +171,7 @@ export default async function DealsPage({
           rows={rows}
           companies={companies}
           contacts={contacts}
+          members={members}
           tagsByDeal={tagsByDeal}
         />
       )}

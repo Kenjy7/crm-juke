@@ -50,7 +50,7 @@ export function UserMenu({ email }: { email: string }) {
             <ModeToggleItems />
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onSelect={() => execute()}
+              onClick={() => execute()}
               disabled={isExecuting}
             >
               <LogOut className="size-4" />

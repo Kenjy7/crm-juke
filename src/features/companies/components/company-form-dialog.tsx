@@ -60,6 +60,8 @@ type Props = {
 const emptyDefaults: CompanyFormValues = {
   name: "",
   website: "",
+  email: "",
+  phone: "",
   industry: "",
   vatNumber: "",
   country: "",
@@ -75,6 +77,8 @@ function defaultsFromCompany(c: Company): CompanyFormValues {
   return {
     name: c.name,
     website: c.website ?? "",
+    email: c.email ?? "",
+    phone: c.phone ?? "",
     industry: c.industry ?? "",
     vatNumber: c.vatNumber ?? "",
     country: c.country ?? "",
@@ -147,9 +151,7 @@ export function CompanyFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {children && (
-        <DialogTrigger render={children as React.ReactElement} />
-      )}
+      {children && <DialogTrigger render={children as React.ReactElement} />}
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
@@ -186,6 +188,22 @@ export function CompanyFormDialog({
                   />
                 </Field>
               </div>
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <Field data-invalid={!!errors.email}>
+                  <FieldLabel htmlFor="email">Email</FieldLabel>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="info@example.com"
+                    {...form.register("email")}
+                  />
+                  <FieldError>{errors.email?.message}</FieldError>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="phone">Phone</FieldLabel>
+                  <Input id="phone" type="tel" {...form.register("phone")} />
+                </Field>
+              </div>
               <Field>
                 <FieldLabel htmlFor="vatNumber">VAT number</FieldLabel>
                 <Input
@@ -194,8 +212,8 @@ export function CompanyFormDialog({
                   {...form.register("vatNumber")}
                 />
                 <FieldDescription>
-                  Used for invoicing and Peppol compliance. Verify with the
-                  EU VIES registry below.
+                  Used for invoicing and Peppol compliance. Verify with the EU
+                  VIES registry below.
                 </FieldDescription>
                 <VatLookup
                   vat={form.watch("vatNumber") ?? ""}
@@ -215,27 +233,16 @@ export function CompanyFormDialog({
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="addressLine1">Street</FieldLabel>
-                <Input
-                  id="addressLine1"
-                  {...form.register("addressLine1")}
-                />
+                <Input id="addressLine1" {...form.register("addressLine1")} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="addressLine2">
-                  Street (line 2)
-                </FieldLabel>
-                <Input
-                  id="addressLine2"
-                  {...form.register("addressLine2")}
-                />
+                <FieldLabel htmlFor="addressLine2">Street (line 2)</FieldLabel>
+                <Input id="addressLine2" {...form.register("addressLine2")} />
               </Field>
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                 <Field>
                   <FieldLabel htmlFor="postalCode">Postal code</FieldLabel>
-                  <Input
-                    id="postalCode"
-                    {...form.register("postalCode")}
-                  />
+                  <Input id="postalCode" {...form.register("postalCode")} />
                 </Field>
                 <Field className="sm:col-span-2">
                   <FieldLabel htmlFor="city">City</FieldLabel>
@@ -247,10 +254,7 @@ export function CompanyFormDialog({
                 <Select
                   value={country ? country : NO_COUNTRY}
                   onValueChange={(v) =>
-                    form.setValue(
-                      "country",
-                      !v || v === NO_COUNTRY ? "" : v,
-                    )
+                    form.setValue("country", !v || v === NO_COUNTRY ? "" : v)
                   }
                 >
                   <SelectTrigger id="country">

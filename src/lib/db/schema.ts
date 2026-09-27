@@ -56,6 +56,7 @@ export const activityObjectType = pgEnum("activity_object_type", [
   "note",
   "quote",
   "invoice",
+  "ticket",
 ]);
 
 export const quoteStatus = pgEnum("quote_status", [
@@ -90,6 +91,8 @@ export const notificationType = pgEnum("notification_type", [
   "quote_rejected",
   "invoice_paid",
   "invoice_overdue",
+  "ticket_assigned",
+  "ticket_reply",
 ]);
 
 export const taskRecurrence = pgEnum("task_recurrence", [
@@ -157,6 +160,29 @@ export const pipelineStageKind = pgEnum("pipeline_stage_kind", [
   "lost",
 ]);
 
+// What kind of customer interaction a note records. Plain "note" is an
+// internal remark; the rest log contact moments that happened outside the
+// CRM (a phone call, a WhatsApp chat, a meeting report).
+export const noteKind = pgEnum("note_kind", [
+  "note",
+  "call",
+  "whatsapp",
+  "sms",
+  "meeting",
+]);
+
+export const interactionDirection = pgEnum("interaction_direction", [
+  "inbound",
+  "outbound",
+]);
+
+export const attachmentCategory = pgEnum("attachment_category", [
+  "quote",
+  "contract",
+  "invoice",
+  "other",
+]);
+
 export const attachmentEntity = pgEnum("attachment_entity", [
   "company",
   "contact",
@@ -193,6 +219,17 @@ export const leadSubmissionStatus = pgEnum("lead_submission_status", [
   "failed",
 ]);
 
+// Where a contact sits in the lead follow-up flow, *before* it earns a
+// deal. `customer` is the terminal happy path (a deal exists);
+// `unqualified` the terminal reject.
+export const leadStatus = pgEnum("lead_status", [
+  "new",
+  "contacted",
+  "qualified",
+  "unqualified",
+  "customer",
+]);
+
 export const apiKeyScope = pgEnum("api_key_scope", ["read", "write"]);
 
 export const webhookEvent = pgEnum("webhook_event", [
@@ -219,6 +256,37 @@ export const automationTrigger = pgEnum("automation_trigger", [
   "invoice_overdue",
   "contact_created",
   "task_overdue",
+]);
+
+// Support ticket lifecycle. "pending" means we're waiting on the customer
+// (so it doesn't count against our own queue), "resolved" is an answer the
+// customer hasn't confirmed yet, "closed" is done and archived.
+export const ticketStatus = pgEnum("ticket_status", [
+  "open",
+  "pending",
+  "resolved",
+  "closed",
+]);
+
+export const ticketPriority = pgEnum("ticket_priority", [
+  "low",
+  "normal",
+  "high",
+  "urgent",
+]);
+
+// A "reply" is correspondence with the customer; a "note" is internal and
+// never leaves the CRM. Both live on the same timeline so the full history
+// of a ticket reads top to bottom.
+export const ticketMessageKind = pgEnum("ticket_message_kind", [
+  "reply",
+  "note",
+]);
+
+export const kbArticleStatus = pgEnum("kb_article_status", [
+  "draft",
+  "published",
+  "archived",
 ]);
 
 export const tagEntity = pgEnum("tag_entity", [
@@ -266,7 +334,9 @@ export const workspaces = pgTable("workspaces", {
   issuerIban: text(),
   issuerBic: text(),
   defaultCurrency: char({ length: 3 }).notNull().default("EUR"),
-  defaultVatRate: numeric({ precision: 5, scale: 2 }).notNull().default("21.00"),
+  defaultVatRate: numeric({ precision: 5, scale: 2 })
+    .notNull()
+    .default("21.00"),
   quoteFooterNote: text(),
   // Stripe — single account per workspace, used to issue payment links.
   stripeAccountId: text(),
@@ -399,6 +469,7 @@ export const companies = pgTable(
     industry: text(),
     vatNumber: text(),
     notes: text(),
+    email: text(),
     phone: text(),
     linkedinUrl: text(),
     employees: integer(),
@@ -438,7 +509,24 @@ export const contacts = pgTable(
     title: text(),
     linkedinUrl: text(),
     enrichedAt: timestamp({ withTimezone: true }),
+    // Marketing consent. Set the moment the contact uses an unsubscribe
+    // link; campaign + sequence sends skip anyone with a value here.
+    // One-to-one mail from the CRM is unaffected.
+    marketingOptOutAt: timestamp({ withTimezone: true }),
+    // Stable per-contact secret in unsubscribe links, so a link keeps
+    // working across campaigns without exposing the contact id.
+    unsubscribeToken: text(),
     companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
+    // Lead follow-up. NULL means "an ordinary contact" — someone who never
+    // entered as a lead — so existing contacts stay off the leads board.
+    // A non-null status is what puts a contact on /leads.
+    leadStatus: leadStatus(),
+    leadSource: text(),
+    // Set when the contact came in through a lead form. Plain uuid, like
+    // deals.pipelineId — lead_forms is declared further down this file,
+    // and a deleted form shouldn't take its leads with it.
+    leadFormId: uuid(),
+    leadStatusChangedAt: timestamp({ withTimezone: true }),
     customFields: jsonb()
       .$type<Record<string, unknown>>()
       .notNull()
@@ -452,6 +540,8 @@ export const contacts = pgTable(
     index().on(t.workspaceId, t.deletedAt),
     index().on(t.companyId),
     index().on(t.workspaceId, t.email),
+    index().on(t.workspaceId, t.leadStatus),
+    uniqueIndex("contacts_unsubscribe_token_unique").on(t.unsubscribeToken),
   ],
 );
 
@@ -463,7 +553,9 @@ export const deals = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     title: text().notNull(),
-    valueCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
+    valueCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     currency: char({ length: 3 }).notNull().default("EUR"),
     stage: dealStage().notNull().default("new"),
     // Custom pipeline + stage. Nullable for backward compat — populated by
@@ -472,6 +564,10 @@ export const deals = pgTable(
     stageId: uuid(),
     contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
     companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
+    // The rep who owns this deal. Nullable — a deal can be unassigned, and
+    // we don't FK to auth.users (it lives in another schema); membership is
+    // enforced in the action layer instead.
+    ownerId: uuid(),
     expectedCloseDate: date(),
     // Captured when stage moves to won or lost — for retros + analytics.
     closeReason: text(),
@@ -490,6 +586,7 @@ export const deals = pgTable(
     index().on(t.workspaceId, t.stage),
     index().on(t.contactId),
     index().on(t.companyId),
+    index().on(t.workspaceId, t.ownerId),
   ],
 );
 
@@ -532,6 +629,13 @@ export const notes = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     content: text().notNull(),
+    kind: noteKind().notNull().default("note"),
+    // Only meaningful for calls and messages — who reached out to whom.
+    direction: interactionDirection(),
+    // When the interaction took place; can lie in the past when logging a
+    // call after the fact. Timeline ordering uses this, not createdAt.
+    occurredAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    durationMinutes: integer(),
     contactId: uuid().references(() => contacts.id, { onDelete: "cascade" }),
     companyId: uuid().references(() => companies.id, { onDelete: "cascade" }),
     dealId: uuid().references(() => deals.id, { onDelete: "cascade" }),
@@ -568,9 +672,15 @@ export const quotes = pgTable(
     dealId: uuid().references(() => deals.id, { onDelete: "set null" }),
     notes: text(),
     // Cached totals — recomputed on every line change.
-    subtotalCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
-    vatCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
-    totalCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
+    subtotalCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    vatCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    totalCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     sentAt: timestamp({ withTimezone: true }),
     acceptedAt: timestamp({ withTimezone: true }),
     rejectedAt: timestamp({ withTimezone: true }),
@@ -627,7 +737,9 @@ export const timeEntries = pgTable(
     description: text().notNull(),
     // Hourly rate snapshot in cents — captured per entry so rate changes
     // don't retroactively change historical entries.
-    hourlyRateCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
+    hourlyRateCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     // Set when the entry has been added to an invoice (invoice_lines row).
     invoicedAt: timestamp({ withTimezone: true }),
     invoiceId: uuid().references(() => invoices.id, { onDelete: "set null" }),
@@ -662,9 +774,15 @@ export const invoices = pgTable(
     quoteId: uuid().references(() => quotes.id, { onDelete: "set null" }),
     notes: text(),
     // Cached totals — recomputed on every line change.
-    subtotalCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
-    vatCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
-    totalCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
+    subtotalCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    vatCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    totalCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     sentAt: timestamp({ withTimezone: true }),
     paidAt: timestamp({ withTimezone: true }),
     cancelledAt: timestamp({ withTimezone: true }),
@@ -736,9 +854,7 @@ export const savedViews = pgTable(
     queryString: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    index().on(t.workspaceId, t.userId, t.entity),
-  ],
+  (t) => [index().on(t.workspaceId, t.userId, t.entity)],
 );
 
 export const notifications = pgTable(
@@ -821,9 +937,15 @@ export const recurringInvoices = pgTable(
     dealId: uuid().references(() => deals.id, { onDelete: "set null" }),
     notes: text(),
     // Cached unit-price totals for the next-issued invoice (informational).
-    subtotalCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
-    vatCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
-    totalCents: bigint({ mode: "bigint" }).notNull().default(sql`0`),
+    subtotalCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    vatCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
+    totalCents: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     startDate: date().notNull(),
     endDate: date(),
     nextRunDate: date().notNull(),
@@ -897,7 +1019,10 @@ export const webhookEndpoints = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     url: text().notNull(),
     secret: text().notNull(),
-    events: text().array().notNull().default(sql`'{}'::text[]`),
+    events: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     enabled: boolean().notNull().default(true),
     description: text(),
     lastDeliveryAt: timestamp({ withTimezone: true }),
@@ -972,10 +1097,7 @@ export const leadSubmissions = pgTable(
     formId: uuid()
       .notNull()
       .references(() => leadForms.id, { onDelete: "cascade" }),
-    payload: jsonb()
-      .$type<Record<string, string>>()
-      .notNull()
-      .default({}),
+    payload: jsonb().$type<Record<string, string>>().notNull().default({}),
     contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
     companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
     dealId: uuid().references(() => deals.id, { onDelete: "set null" }),
@@ -989,6 +1111,73 @@ export const leadSubmissions = pgTable(
   (t) => [
     index().on(t.workspaceId, t.createdAt.desc()),
     index().on(t.formId, t.createdAt.desc()),
+  ],
+);
+
+// Saved prospect searches (Google Maps, KBO). They run weekly and drop
+// what they find into `prospects` for review; nothing becomes a lead
+// until someone accepts it. `cursor` holds a paged KBO scan that didn't
+// fit in one run, so the next cron run carries on where it stopped.
+export const prospectSearches = pgTable(
+  "prospect_searches",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    source: text().$type<"google_places" | "kbo">().notNull(),
+    config: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    autoRun: boolean().notNull().default(true),
+    cursor: jsonb().$type<Record<string, unknown>>(),
+    lastRunAt: timestamp({ withTimezone: true }),
+    lastFoundCount: integer(),
+    lastError: text(),
+    ...timestamps,
+  },
+  (t) => [index().on(t.workspaceId)],
+);
+
+// One business found by a prospect search. Unique per source + external
+// id (Google place id, KBO number), so weekly re-runs only add new ones
+// and a dismissed prospect never comes back.
+export const prospects = pgTable(
+  "prospects",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    searchId: uuid().references(() => prospectSearches.id, {
+      onDelete: "set null",
+    }),
+    // "research": added by hand or by an assistant, not by a saved search.
+    source: text().$type<"google_places" | "kbo" | "research">().notNull(),
+    externalId: text().notNull(),
+    name: text().notNull(),
+    category: text(),
+    // Why this is a prospect (e.g. "only a Facebook page"); copied to the
+    // company's notes when the prospect is added.
+    notes: text(),
+    website: text(),
+    email: text(),
+    phone: text(),
+    vatNumber: text(),
+    foundedOn: date(),
+    mapsUrl: text(),
+    status: text().$type<"new" | "added" | "dismissed">().notNull().default("new"),
+    companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
+    contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
+    ...address,
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("prospects_source_external_unique").on(
+      t.workspaceId,
+      t.source,
+      t.externalId,
+    ),
+    index().on(t.workspaceId, t.status),
   ],
 );
 
@@ -1099,10 +1288,7 @@ export const meetingAttendees = pgTable(
     response: meetingAttendeeResponse().notNull().default("needs_action"),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    index().on(t.meetingId),
-    index().on(t.workspaceId),
-  ],
+  (t) => [index().on(t.meetingId), index().on(t.workspaceId)],
 );
 
 // File attachments stored in Supabase Storage. We keep a DB row per file
@@ -1118,6 +1304,7 @@ export const attachments = pgTable(
     entity: attachmentEntity().notNull(),
     entityId: uuid().notNull(),
     fileName: text().notNull(),
+    category: attachmentCategory().notNull().default("other"),
     mimeType: text(),
     sizeBytes: integer().notNull().default(0),
     storagePath: text().notNull(),
@@ -1168,10 +1355,7 @@ export const pipelineStages = pgTable(
     position: integer().notNull().default(0),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    index().on(t.pipelineId, t.position),
-    index().on(t.workspaceId),
-  ],
+  (t) => [index().on(t.pipelineId, t.position), index().on(t.workspaceId)],
 );
 
 // Custom field definitions per workspace + entity. Values live in the
@@ -1220,8 +1404,14 @@ export const emailMessages = pgTable(
     threadKey: text(),
     fromEmail: text().notNull(),
     fromName: text(),
-    toEmails: text().array().notNull().default(sql`'{}'::text[]`),
-    ccEmails: text().array().notNull().default(sql`'{}'::text[]`),
+    toEmails: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    ccEmails: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     subject: text(),
     textBody: text(),
     htmlBody: text(),
@@ -1350,6 +1540,10 @@ export const mailAccounts = pgTable(
     // Graph delta links (or a pending nextLink while a round is unfinished).
     inboxSyncLink: text(),
     sentSyncLink: text(),
+    // Opt-in: mail from an unknown sender addressed to this mailbox
+    // creates a new lead (see mail-accounts/auto-lead.ts). NULL = off; the
+    // timestamp keeps a re-sync of older mail from flooding the board.
+    autoCreateLeadsSince: timestamp({ withTimezone: true }),
     lastSyncedAt: timestamp({ withTimezone: true }),
     lastError: text(),
     ...timestamps,
@@ -1363,11 +1557,333 @@ export const mailAccounts = pgTable(
   ],
 );
 
+// Support tickets. `number` is a per-workspace running counter so the team
+// can refer to "#42" in mail with a customer; the uuid stays the internal
+// key. A ticket links to at most one contact/company/deal — unlike tasks
+// there's no check constraint, because a ticket can start life as a mail
+// from an unknown address and get linked to a contact later.
+export const tickets = pgTable(
+  "tickets",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    number: integer().notNull(),
+    subject: text().notNull(),
+    description: text(),
+    status: ticketStatus().notNull().default("open"),
+    priority: ticketPriority().notNull().default("normal"),
+    contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
+    companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
+    dealId: uuid().references(() => deals.id, { onDelete: "set null" }),
+    assigneeId: uuid(),
+    createdById: uuid(),
+    // The inbox message this ticket was raised from, when it came from mail.
+    sourceEmailId: uuid().references(() => emailMessages.id, {
+      onDelete: "set null",
+    }),
+    dueDate: date(),
+    // Set on the first customer-facing reply — the basis for response-time
+    // reporting. `lastMessageAt` drives the default "most recently active
+    // first" ordering on the ticket list.
+    firstRepliedAt: timestamp({ withTimezone: true }),
+    resolvedAt: timestamp({ withTimezone: true }),
+    closedAt: timestamp({ withTimezone: true }),
+    lastMessageAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId, t.status, t.lastMessageAt.desc()),
+    index().on(t.workspaceId, t.assigneeId),
+    index().on(t.contactId),
+    index().on(t.companyId),
+    index().on(t.dealId),
+    uniqueIndex("tickets_workspace_number_unique").on(t.workspaceId, t.number),
+  ],
+);
+
+export const ticketMessages = pgTable(
+  "ticket_messages",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    ticketId: uuid()
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    kind: ticketMessageKind().notNull().default("reply"),
+    body: text().notNull(),
+    // Exactly one of these identifies the author: a workspace member wrote
+    // it (authorId), or it arrived from the customer (authorContactId).
+    authorId: uuid(),
+    authorContactId: uuid().references(() => contacts.id, {
+      onDelete: "set null",
+    }),
+    emailMessageId: uuid().references(() => emailMessages.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.ticketId, t.createdAt), index().on(t.workspaceId)],
+);
+
+// Knowledge base articles — the answers the team reaches for while handling
+// tickets. Internal-only: there's no public route to these, so `status`
+// governs visibility inside the workspace (drafts stay out of the way,
+// archived articles stop showing up in the default list).
+export const kbArticles = pgTable(
+  "kb_articles",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    slug: text().notNull(),
+    // Short answer shown in list + search results, so a scanning reader
+    // often doesn't need to open the article at all.
+    excerpt: text(),
+    body: text().notNull(),
+    category: text(),
+    keywords: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    status: kbArticleStatus().notNull().default("draft"),
+    createdById: uuid(),
+    updatedById: uuid(),
+    publishedAt: timestamp({ withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId, t.status, t.updatedAt.desc()),
+    index().on(t.workspaceId, t.category),
+    uniqueIndex("kb_articles_workspace_slug_unique").on(t.workspaceId, t.slug),
+  ],
+);
+
+// ============================================================================
+// Marketing automation — segments, campaigns, nurture sequences.
+// ============================================================================
+
+// "all" = every rule must match (AND), "any" = at least one (OR).
+export const segmentMatch = pgEnum("segment_match", ["all", "any"]);
+
+export const campaignStatus = pgEnum("campaign_status", [
+  "draft",
+  "scheduled",
+  "sending",
+  "sent",
+  "paused",
+  "cancelled",
+]);
+
+export const campaignRecipientStatus = pgEnum("campaign_recipient_status", [
+  "pending",
+  "sent",
+  "failed",
+  "skipped",
+]);
+
+export const sequenceEnrollmentStatus = pgEnum("sequence_enrollment_status", [
+  "active",
+  "completed",
+  "stopped",
+  "failed",
+]);
+
+// A saved audience: rules evaluated against contacts at the moment you ask.
+// Members are never stored — a segment always reflects today's data.
+export const segments = pgTable(
+  "segments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text(),
+    match: segmentMatch().notNull().default("all"),
+    rules: jsonb()
+      .$type<{ field: string; op: string; value: string }[]>()
+      .notNull()
+      .default([]),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId),
+    uniqueIndex("segments_workspace_name_unique").on(t.workspaceId, t.name),
+  ],
+);
+
+// One bulk mailing. Recipients are frozen into campaign_recipients when the
+// campaign is queued, so editing the segment afterwards can't change who
+// gets it — and a half-finished send can always resume where it stopped.
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    subject: text().notNull(),
+    // Plain text with {{first_name}}-style placeholders; rendered to HTML
+    // (paragraphs, links, tracking, unsubscribe footer) at send time.
+    body: text().notNull().default(""),
+    segmentId: uuid().references(() => segments.id, { onDelete: "set null" }),
+    status: campaignStatus().notNull().default("draft"),
+    trackOpens: boolean().notNull().default(true),
+    trackClicks: boolean().notNull().default(true),
+    scheduledAt: timestamp({ withTimezone: true }),
+    startedAt: timestamp({ withTimezone: true }),
+    finishedAt: timestamp({ withTimezone: true }),
+    // Whose mailbox the campaign goes out from; set when it's queued.
+    senderUserId: uuid(),
+    recipientCount: integer().notNull().default(0),
+    sentCount: integer().notNull().default(0),
+    failedCount: integer().notNull().default(0),
+    openCount: integer().notNull().default(0),
+    clickCount: integer().notNull().default(0),
+    unsubscribeCount: integer().notNull().default(0),
+    lastError: text(),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId, t.createdAt.desc()),
+    index().on(t.status, t.scheduledAt),
+  ],
+);
+
+export const campaignRecipients = pgTable(
+  "campaign_recipients",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    campaignId: uuid()
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    // Snapshot of the address used — the contact's email may change later.
+    email: text().notNull(),
+    status: campaignRecipientStatus().notNull().default("pending"),
+    sentAt: timestamp({ withTimezone: true }),
+    openedAt: timestamp({ withTimezone: true }),
+    openCount: integer().notNull().default(0),
+    clickedAt: timestamp({ withTimezone: true }),
+    clickCount: integer().notNull().default(0),
+    unsubscribedAt: timestamp({ withTimezone: true }),
+    error: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("campaign_recipients_campaign_contact_unique").on(
+      t.campaignId,
+      t.contactId,
+    ),
+    index().on(t.campaignId, t.status),
+    index().on(t.workspaceId, t.contactId),
+  ],
+);
+
+// A nurture track: a series of mails sent one by one, with a wait between
+// steps, until the contact replies, buys, or reaches the end.
+export const sequences = pgTable(
+  "sequences",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text(),
+    // When set, contacts entering this segment are enrolled automatically.
+    segmentId: uuid().references(() => segments.id, { onDelete: "set null" }),
+    autoEnroll: boolean().notNull().default(false),
+    enabled: boolean().notNull().default(true),
+    // Guard rails — a nurture track should stop the moment it worked.
+    stopOnReply: boolean().notNull().default(true),
+    stopOnDealWon: boolean().notNull().default(true),
+    // Whose mailbox the steps are sent from.
+    senderUserId: uuid(),
+    enrolledCount: integer().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index().on(t.workspaceId), index().on(t.workspaceId, t.enabled)],
+);
+
+export const sequenceSteps = pgTable(
+  "sequence_steps",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    sequenceId: uuid()
+      .notNull()
+      .references(() => sequences.id, { onDelete: "cascade" }),
+    position: integer().notNull().default(0),
+    // Days to wait after the previous step (or after enrolling, for step 1).
+    waitDays: integer().notNull().default(0),
+    subject: text().notNull(),
+    body: text().notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [index().on(t.sequenceId, t.position), index().on(t.workspaceId)],
+);
+
+export const sequenceEnrollments = pgTable(
+  "sequence_enrollments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    sequenceId: uuid()
+      .notNull()
+      .references(() => sequences.id, { onDelete: "cascade" }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    status: sequenceEnrollmentStatus().notNull().default("active"),
+    // Index of the next step to send (0-based).
+    currentStep: integer().notNull().default(0),
+    nextRunAt: timestamp({ withTimezone: true }),
+    lastSentAt: timestamp({ withTimezone: true }),
+    completedAt: timestamp({ withTimezone: true }),
+    stopReason: text(),
+    error: text(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("sequence_enrollments_sequence_contact_unique").on(
+      t.sequenceId,
+      t.contactId,
+    ),
+    index().on(t.status, t.nextRunAt),
+    index().on(t.workspaceId, t.contactId),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
+export type Segment = typeof segments.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type CampaignRecipient = typeof campaignRecipients.$inferSelect;
+export type Sequence = typeof sequences.$inferSelect;
+export type SequenceStep = typeof sequenceSteps.$inferSelect;
+export type SequenceEnrollment = typeof sequenceEnrollments.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type Company = typeof companies.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
 export type MailAccount = typeof mailAccounts.$inferSelect;
+export type ProspectSearch = typeof prospectSearches.$inferSelect;
+export type Prospect = typeof prospects.$inferSelect;
 export type Deal = typeof deals.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Note = typeof notes.$inferSelect;
@@ -1390,8 +1906,7 @@ export type Attachment = typeof attachments.$inferSelect;
 export type LineItemTemplate = typeof lineItemTemplates.$inferSelect;
 export type ExternalCalendar = typeof externalCalendars.$inferSelect;
 export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;
-export type WorkspaceSubscription =
-  typeof workspaceSubscriptions.$inferSelect;
+export type WorkspaceSubscription = typeof workspaceSubscriptions.$inferSelect;
 export type Meeting = typeof meetings.$inferSelect;
 export type MeetingAttendee = typeof meetingAttendees.$inferSelect;
 export type Automation = typeof automations.$inferSelect;
@@ -1402,3 +1917,6 @@ export type ApiKey = typeof apiKeys.$inferSelect;
 export type WebhookEndpoint = typeof webhookEndpoints.$inferSelect;
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
 export type Activity = typeof activities.$inferSelect;
+export type Ticket = typeof tickets.$inferSelect;
+export type TicketMessage = typeof ticketMessages.$inferSelect;
+export type KbArticle = typeof kbArticles.$inferSelect;

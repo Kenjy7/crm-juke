@@ -1,13 +1,8 @@
-import { ArrowLeft, Mail, Pencil, Phone } from "lucide-react";
+import { ArrowLeft, ExternalLink, Mail, Pencil, Phone } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityTimeline } from "@/features/activity/components/activity-timeline";
 import { listActivitiesFor } from "@/features/activity/queries";
@@ -22,16 +17,22 @@ import { ContactFormDialog } from "@/features/contacts/components/contact-form-d
 import { ContactEnrichButton } from "@/features/contacts/components/enrich-button";
 import { getContact } from "@/features/contacts/queries";
 import { CustomFieldsDisplay } from "@/features/custom-fields/components/custom-fields-section";
+import { LeadStatusBadge } from "@/features/leads/components/lead-status-badge";
+import type { LeadStatus } from "@/features/leads/schemas";
 import { listDefinitionsFor } from "@/features/custom-fields/queries";
 import { AttachmentsCard } from "@/features/attachments/components/attachments-card";
 import { listAttachmentsFor } from "@/features/attachments/queries";
 import { isStorageConfigured } from "@/lib/supabase/admin";
 import { MeetingsList } from "@/features/meetings/components/meetings-list";
 import { listMeetingsFor } from "@/features/meetings/queries";
+import { ContactMarketingCard } from "@/features/marketing/components/contact-marketing-card";
+import { listContactCampaignActivity } from "@/features/campaigns/queries";
+import { listEnrollmentsForContact } from "@/features/sequences/queries";
 import { EntityTags } from "@/features/tags/components/entity-tags";
 import { isApolloConfigured } from "@/lib/apollo";
-import { NotesSection } from "@/features/notes/components/notes-section";
-import { listNotesFor } from "@/features/notes/queries";
+import { HistoryCard } from "@/features/history/components/history-card";
+import { listHistoryFor } from "@/features/history/queries";
+import { LinkedDocumentsCard } from "@/features/documents/components/linked-documents-card";
 import { isAiConfigured } from "@/lib/ai/client";
 import { COUNTRY_NAMES } from "@/lib/countries";
 
@@ -49,30 +50,36 @@ export default async function ContactDetailPage({
 
   const { contact, company } = row;
   const [
-    notes,
+    history,
     activities,
     emails,
     customFieldDefinitions,
     attachments,
     meetings,
+    campaignActivity,
+    enrollments,
   ] = await Promise.all([
-    listNotesFor("contact", contact.id),
+    listHistoryFor({ contactId: contact.id }),
     listActivitiesFor("contact", contact.id),
     listEmailsForContact(contact.id),
     listDefinitionsFor("contact"),
     listAttachmentsFor("contact", contact.id),
     listMeetingsFor({ contactId: contact.id }),
+    listContactCampaignActivity(contact.id),
+    listEnrollmentsForContact(contact.id),
   ]);
   const fullName = [contact.firstName, contact.lastName]
     .filter(Boolean)
     .join(" ");
+  // `role` is what people type; `title` is what enrichment found.
+  const jobTitle = contact.role ?? contact.title;
 
   const addressLines = [
     contact.addressLine1,
     contact.addressLine2,
     [contact.postalCode, contact.city].filter(Boolean).join(" "),
     contact.country
-      ? COUNTRY_NAMES[contact.country] ?? contact.country
+      ? (COUNTRY_NAMES[contact.country] ?? contact.country)
       : null,
   ].filter(Boolean);
 
@@ -90,14 +97,19 @@ export default async function ContactDetailPage({
         </Button>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <h1 className="text-3xl font-semibold tracking-tight">
-              {fullName}
-            </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-3xl font-semibold tracking-tight">
+                {fullName}
+              </h1>
+              {contact.leadStatus && (
+                <LeadStatusBadge status={contact.leadStatus as LeadStatus} />
+              )}
+            </div>
             <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              {contact.role && <span>{contact.role}</span>}
+              {jobTitle && <span>{jobTitle}</span>}
               {company && (
                 <>
-                  {contact.role && <span>·</span>}
+                  {jobTitle && <span>·</span>}
                   <Link
                     href={`/companies/${company.id}`}
                     className="hover:text-foreground hover:underline"
@@ -146,18 +158,16 @@ export default async function ContactDetailPage({
       <Tabs defaultValue="overview">
         <TabsList variant="line">
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="history">
+            History {history.length > 0 && `(${history.length})`}
+          </TabsTrigger>
           <TabsTrigger value="emails">
             Emails {emails.length > 0 && `(${emails.length})`}
           </TabsTrigger>
           <TabsTrigger value="meetings">
             Meetings {meetings.length > 0 && `(${meetings.length})`}
           </TabsTrigger>
-          <TabsTrigger value="files">
-            Files {attachments.length > 0 && `(${attachments.length})`}
-          </TabsTrigger>
-          <TabsTrigger value="notes">
-            Notes {notes.length > 0 && `(${notes.length})`}
-          </TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
 
@@ -194,8 +204,30 @@ export default async function ContactDetailPage({
                     <span className="text-muted-foreground">No phone</span>
                   )}
                 </div>
+                <div className="flex items-center gap-3">
+                  <ExternalLink className="text-muted-foreground size-4" />
+                  {contact.linkedinUrl ? (
+                    <a
+                      href={contact.linkedinUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="truncate hover:underline"
+                    >
+                      {contact.linkedinUrl.replace(/^https?:\/\/(www\.)?/, "")}
+                    </a>
+                  ) : (
+                    <span className="text-muted-foreground">No LinkedIn</span>
+                  )}
+                </div>
               </CardContent>
             </Card>
+
+            <ContactMarketingCard
+              contactId={contact.id}
+              optedOutAt={contact.marketingOptOutAt}
+              campaigns={campaignActivity}
+              enrollments={enrollments}
+            />
 
             <Card>
               <CardHeader>
@@ -240,6 +272,14 @@ export default async function ContactDetailPage({
           </div>
         </TabsContent>
 
+        <TabsContent value="history" className="mt-4">
+          <HistoryCard
+            relatedType="contact"
+            relatedId={contact.id}
+            items={history}
+          />
+        </TabsContent>
+
         <TabsContent value="emails" className="mt-4">
           <Card>
             <CardContent className="p-4">
@@ -252,21 +292,16 @@ export default async function ContactDetailPage({
           <MeetingsList meetings={meetings} />
         </TabsContent>
 
-        <TabsContent value="files" className="mt-4">
-          <AttachmentsCard
-            entity="contact"
-            entityId={contact.id}
-            attachments={attachments}
-            storageConfigured={isStorageConfigured()}
-          />
-        </TabsContent>
-
-        <TabsContent value="notes" className="mt-4">
-          <NotesSection
-            relatedType="contact"
-            relatedId={contact.id}
-            notes={notes}
-          />
+        <TabsContent value="documents" className="mt-4">
+          <div className="space-y-4">
+            <LinkedDocumentsCard items={history} />
+            <AttachmentsCard
+              entity="contact"
+              entityId={contact.id}
+              attachments={attachments}
+              storageConfigured={isStorageConfigured()}
+            />
+          </div>
         </TabsContent>
 
         <TabsContent value="activity" className="mt-4">

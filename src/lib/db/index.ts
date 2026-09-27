@@ -42,6 +42,9 @@ export type Db = typeof db;
 
 type TxArg = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/** A transaction handle — what every query helper runs against. */
+export type Tx = TxArg;
+
 export async function withRLS<T>(
   userId: string,
   fn: (tx: TxArg) => Promise<T>,

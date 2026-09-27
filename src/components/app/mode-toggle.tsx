@@ -4,6 +4,7 @@ import { Check, Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { useEffect, useState } from "react";
 import {
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
@@ -20,17 +21,15 @@ export function ModeToggleItems() {
   useEffect(() => setMounted(true), []);
 
   return (
-    <>
+    <DropdownMenuGroup>
       <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
         Theme
       </DropdownMenuLabel>
       {OPTIONS.map(({ value, label, icon: Icon }) => (
         <DropdownMenuItem
           key={value}
-          onSelect={(e) => {
-            e.preventDefault();
-            setTheme(value);
-          }}
+          closeOnClick={false}
+          onClick={() => setTheme(value)}
         >
           <Icon className="size-4" />
           {label}
@@ -39,6 +38,6 @@ export function ModeToggleItems() {
           )}
         </DropdownMenuItem>
       ))}
-    </>
+    </DropdownMenuGroup>
   );
 }

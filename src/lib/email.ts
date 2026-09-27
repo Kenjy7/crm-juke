@@ -25,6 +25,7 @@ export type SendEmailInput = {
   to: string;
   subject: string;
   text: string;
+  html?: string;
   attachments?: EmailAttachment[];
   replyTo?: string;
 };
@@ -40,6 +41,7 @@ export async function sendEmail(input: SendEmailInput) {
     to: input.to,
     subject: input.subject,
     text: input.text,
+    html: input.html,
     replyTo: input.replyTo,
     attachments: input.attachments?.map((a) => ({
       filename: a.filename,

@@ -24,6 +24,7 @@ import { BulkActionBar } from "@/features/bulk/bulk-action-bar";
 import { useSelection } from "@/features/bulk/use-selection";
 import type { CompanyOption } from "@/features/companies/components/company-combobox";
 import type { ContactSelectOption } from "@/features/contacts/queries";
+import type { MemberSelectOption } from "@/features/members/queries";
 import {
   bulkSoftDeleteDealsAction,
   bulkUpdateDealStageAction,
@@ -40,20 +41,20 @@ import type { DealListItem } from "@/features/deals/queries";
 import { DEAL_STAGES, type DealStage } from "@/features/deals/schemas";
 import { formatCents, formatDate, formatDateString } from "@/lib/format";
 
-const fullName = (
-  first: string | null,
-  last: string | null,
-) => [first, last].filter(Boolean).join(" ");
+const fullName = (first: string | null, last: string | null) =>
+  [first, last].filter(Boolean).join(" ");
 
 export function DealsTable({
   rows,
   companies,
   contacts,
+  members = [],
   tagsByDeal,
 }: {
   rows: DealListItem[];
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
+  members?: MemberSelectOption[];
   tagsByDeal?: Map<string, TagInfo[]>;
 }) {
   const sel = useSelection();
@@ -120,10 +121,7 @@ export function DealsTable({
                   </TableCell>
                   <TableCell className="font-medium">
                     <div className="flex flex-col gap-1">
-                      <Link
-                        href={`/deals/${d.id}`}
-                        className="hover:underline"
-                      >
+                      <Link href={`/deals/${d.id}`} className="hover:underline">
                         {d.title}
                       </Link>
                       {tagsByDeal && tagsByDeal.has(d.id) && (
@@ -176,6 +174,7 @@ export function DealsTable({
                       deal={d}
                       companies={companies}
                       contacts={contacts}
+                      members={members}
                     />
                   </TableCell>
                 </TableRow>
@@ -205,7 +204,7 @@ export function DealsTable({
             {DEAL_STAGES.map((stage) => (
               <DropdownMenuItem
                 key={stage}
-                onSelect={() =>
+                onClick={() =>
                   bulkStage.execute({
                     ids: [...sel.ids],
                     stage: stage as DealStage,

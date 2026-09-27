@@ -11,7 +11,9 @@ type NotificationType =
   | "quote_accepted"
   | "quote_rejected"
   | "invoice_paid"
-  | "invoice_overdue";
+  | "invoice_overdue"
+  | "ticket_assigned"
+  | "ticket_reply";
 
 export async function createNotification(
   tx: Tx,

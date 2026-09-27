@@ -6,17 +6,24 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   deleteAttachmentAction,
   signAttachmentDownloadAction,
 } from "@/features/attachments/actions";
-import type { AttachmentEntity } from "@/features/attachments/schemas";
+import {
+  ATTACHMENT_CATEGORIES,
+  ATTACHMENT_CATEGORY_LABELS,
+  type AttachmentCategory,
+  type AttachmentEntity,
+} from "@/features/attachments/schemas";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { Attachment } from "@/lib/db/schema";
 
 function formatSize(bytes: number): string {
@@ -39,6 +46,8 @@ export function AttachmentsCard({
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Files land in whichever drawer is selected when they're dropped.
+  const [category, setCategory] = useState<AttachmentCategory>("other");
   const [, startTransition] = useTransition();
 
   const remove = useAction(deleteAttachmentAction, {
@@ -69,6 +78,7 @@ export function AttachmentsCard({
         fd.append("file", file);
         fd.append("entity", entity);
         fd.append("entityId", entityId);
+        fd.append("category", category);
         const res = await fetch("/api/attachments/upload", {
           method: "POST",
           body: fd,
@@ -97,20 +107,41 @@ export function AttachmentsCard({
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="text-base flex items-center gap-2">
           <Paperclip className="size-4" />
-          Files
+          Documents
           <span className="text-muted-foreground text-xs font-normal">
             {attachments.length}
           </span>
         </CardTitle>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!storageConfigured || uploading}
-          onClick={() => inputRef.current?.click()}
-        >
-          <Upload className="size-4" />
-          {uploading ? "Uploading…" : "Upload"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Select
+            value={category}
+            onValueChange={(v) => setCategory(v as AttachmentCategory)}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-[140px]"
+              aria-label="Category"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ATTACHMENT_CATEGORIES.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {ATTACHMENT_CATEGORY_LABELS[c]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!storageConfigured || uploading}
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload className="size-4" />
+            {uploading ? "Uploading…" : "Upload"}
+          </Button>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -147,11 +178,15 @@ export function AttachmentsCard({
             }}
           >
             {attachments.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <li
+                key={a.id}
+                className="flex items-center gap-3 px-3 py-2 text-sm"
+              >
                 <Paperclip className="text-muted-foreground size-4 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{a.fileName}</p>
                   <p className="text-muted-foreground text-xs">
+                    {ATTACHMENT_CATEGORY_LABELS[a.category]} ·{" "}
                     {formatSize(a.sizeBytes)} ·{" "}
                     {a.createdAt.toISOString().slice(0, 10)}
                   </p>

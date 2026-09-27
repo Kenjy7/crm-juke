@@ -177,6 +177,8 @@ export type GraphSendInput = {
   to: string;
   subject: string;
   text: string;
+  // When set, the mail goes out as HTML with `text` as the fallback we log.
+  html?: string;
   attachments?: { filename: string; content: Buffer }[];
 };
 
@@ -194,7 +196,9 @@ export async function sendViaGraph(accessToken: string, input: GraphSendInput) {
     method: "POST",
     body: JSON.stringify({
       subject: input.subject,
-      body: { contentType: "Text", content: input.text },
+      body: input.html
+        ? { contentType: "HTML", content: input.html }
+        : { contentType: "Text", content: input.text },
       toRecipients: [{ emailAddress: { address: input.to } }],
       attachments: input.attachments?.map((a) => ({
         "@odata.type": "#microsoft.graph.fileAttachment",

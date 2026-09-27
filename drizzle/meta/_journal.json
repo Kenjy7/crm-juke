@@ -358,6 +358,41 @@
       "when": 1789854229100,
       "tag": "0050_mail_accounts_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1789855553403,
+      "tag": "0051_customer_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1789855720470,
+      "tag": "0052_deal_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1789855801875,
+      "tag": "0053_lead_marketing_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1789855801876,
+      "tag": "0054_customer_service",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1789855801877,
+      "tag": "0055_customer_service_rls",
+      "breakpoints": true
     }
   ]
 }

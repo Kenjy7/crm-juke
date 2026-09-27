@@ -11,6 +11,7 @@
   --font-mono: var(--font-mono);
   --font-heading: var(--font-display);
   --font-display: var(--font-display);
+  --font-wordmark: var(--font-wordmark);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -40,107 +41,237 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Juke extras — recessed bands, subtle brand tints, tertiary ink */
+  --color-sunken: var(--sunken);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-brand-border: var(--brand-border);
+  --color-muted-foreground-subtle: var(--muted-foreground-subtle);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+
+  /* Soft corners, fixed scale (Juke: 4 / 8 / 12 / 16 / 20) */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --radius-4xl: 28px;
+
+  /* Whisper-soft elevation — hairline borders still lead */
+  --shadow-2xs: 0 1px 1px var(--shadow-ink-04);
+  --shadow-xs: 0 1px 2px var(--shadow-ink-04);
+  --shadow-sm: 0 1px 2px var(--shadow-ink-04), 0 2px 6px var(--shadow-ink-05);
+  --shadow-md: 0 2px 4px var(--shadow-ink-04), 0 4px 12px var(--shadow-ink-06);
+  --shadow-lg: 0 6px 24px var(--shadow-ink-08);
+  --shadow-xl: 0 12px 40px var(--shadow-ink-10);
+  --shadow-2xl: 0 24px 64px var(--shadow-ink-12);
+
+  /* Calm motion — no spring overshoot */
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ============================================================
+   Tailwind palette, retuned to the Juke house colours.
+
+   Status badges, tags and chips across the app are written with the
+   stock palette (emerald-100, zinc-700, amber-500, ...). Rather than
+   rewriting every call site, the four ramps that map onto Juke's own
+   semantics are re-anchored here: emerald on the brand accent, zinc on
+   the green-charcoal ink, amber on the warning tone, rose on the error
+   tone. The purely categorical hues (sky, violet, indigo, pink, blue,
+   cyan, fuchsia) are left alone so tags and calendars stay tellable
+   apart — and because those values are persisted per workspace.
+   ============================================================ */
+
+@theme {
+  /* Accent ramp — anchored on #0c6b50 at 600 */
+  --color-emerald-50: #f0f7f4;
+  --color-emerald-100: #dcebe5;
+  --color-emerald-200: #b9d8cc;
+  --color-emerald-300: #8bbfab;
+  --color-emerald-400: #55a086;
+  --color-emerald-500: #1f8a68;
+  --color-emerald-600: #0c6b50;
+  --color-emerald-700: #095840;
+  --color-emerald-800: #074633;
+  --color-emerald-900: #063729;
+  --color-emerald-950: #032018;
+
+  /* Neutrals — green-charcoal, never cool grey or pure black */
+  --color-zinc-50: #f7f9f8;
+  --color-zinc-100: #eff2f0;
+  --color-zinc-200: #e2e7e4;
+  --color-zinc-300: #cbd3ce;
+  --color-zinc-400: #a3aea8;
+  --color-zinc-500: #7d8a84;
+  --color-zinc-600: #626e68;
+  --color-zinc-700: #4d574f;
+  --color-zinc-800: #333c37;
+  --color-zinc-900: #1f2723;
+  --color-zinc-950: #0e1c16;
+
+  /* Warning — anchored on #b7791f at 600 */
+  --color-amber-50: #fdf8ee;
+  --color-amber-100: #faeed4;
+  --color-amber-200: #f4daa6;
+  --color-amber-300: #ecc070;
+  --color-amber-400: #e0a441;
+  --color-amber-500: #cf8c27;
+  --color-amber-600: #b7791f;
+  --color-amber-700: #96601a;
+  --color-amber-800: #774c18;
+  --color-amber-900: #5f3e16;
+  --color-amber-950: #37220b;
+
+  /* Error — anchored on #c63a2b at 600 */
+  --color-rose-50: #fdf3f1;
+  --color-rose-100: #fbe3df;
+  --color-rose-200: #f6c7c0;
+  --color-rose-300: #eda096;
+  --color-rose-400: #e07364;
+  --color-rose-500: #d2503f;
+  --color-rose-600: #c63a2b;
+  --color-rose-700: #a52e22;
+  --color-rose-800: #85271e;
+  --color-rose-900: #6e231c;
+  --color-rose-950: #3c110d;
 }
 
 /* ============================================================
    Brand: Juke CRM
-   Direction: deep navy + electric cyan accent, light/dark parity
-   References: jukecoding.be brand identity
+   Direction: Clean Studio — bright canvas, one art-deco emerald
+   accent, hairline borders, whisper shadows, calm motion.
+   Source of truth: jukecoding design tokens (Clean Studio)
    ============================================================ */
 
 :root {
-  --background: oklch(0.99 0.005 240);
-  --foreground: oklch(0.18 0.04 250);
+  /* Surfaces — cool, near-white */
+  --background: #fbfcfb;
+  --foreground: #0e1c16;
 
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.04 250);
+  --card: #ffffff;
+  --card-foreground: #0e1c16;
 
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.04 250);
+  --popover: #ffffff;
+  --popover-foreground: #0e1c16;
 
-  --primary: oklch(0.25 0.10 252);
-  --primary-foreground: oklch(0.99 0.005 240);
+  /* The one accent */
+  --primary: #0c6b50;
+  --primary-foreground: #ffffff;
 
-  --secondary: oklch(0.96 0.01 240);
-  --secondary-foreground: oklch(0.20 0.05 250);
+  --secondary: #f3f7f5;
+  --secondary-foreground: #0e1c16;
 
-  --muted: oklch(0.96 0.005 240);
-  --muted-foreground: oklch(0.50 0.02 250);
+  --muted: #f3f7f5;
+  --muted-foreground: #45524b;
+  --muted-foreground-subtle: #67746c;
 
-  --accent: oklch(0.70 0.16 220);
-  --accent-foreground: oklch(0.18 0.05 250);
+  /* Hover / active surface — a whisper of the accent, never loud */
+  --accent: #eef4f1;
+  --accent-foreground: #0c6b50;
 
-  --destructive: oklch(0.58 0.21 27);
-  --border: oklch(0.91 0.01 240);
-  --input: oklch(0.91 0.01 240);
-  --ring: oklch(0.70 0.16 220);
+  --destructive: #c63a2b;
+  --success: #0c6b50;
+  --warning: #b7791f;
 
-  --chart-1: oklch(0.25 0.10 252);
-  --chart-2: oklch(0.70 0.16 220);
-  --chart-3: oklch(0.55 0.14 250);
-  --chart-4: oklch(0.78 0.10 200);
-  --chart-5: oklch(0.40 0.12 245);
+  --border: #e5eae7;
+  --input: #e5eae7;
+  --ring: #0c6b50;
 
-  --radius: 0.625rem;
+  --sunken: #f3f7f5;
+  --brand-subtle: #eef4f1;
+  --brand-border: #c7dbd3;
 
-  --sidebar: oklch(0.985 0.005 240);
-  --sidebar-foreground: oklch(0.18 0.04 250);
-  --sidebar-primary: oklch(0.25 0.10 252);
-  --sidebar-primary-foreground: oklch(0.99 0.005 240);
-  --sidebar-accent: oklch(0.94 0.01 240);
-  --sidebar-accent-foreground: oklch(0.20 0.06 250);
-  --sidebar-border: oklch(0.91 0.01 240);
-  --sidebar-ring: oklch(0.70 0.16 220);
+  /* Charts — emerald ramp anchored on the accent, one warm counterpoint */
+  --chart-1: #0c6b50;
+  --chart-2: #2f9e79;
+  --chart-3: #7bc4aa;
+  --chart-4: #b7791f;
+  --chart-5: #45524b;
+
+  --radius: 12px;
+
+  /* Shadow ink — deep green-charcoal, never neutral black */
+  --shadow-ink-04: rgba(14, 28, 22, 0.04);
+  --shadow-ink-05: rgba(14, 28, 22, 0.05);
+  --shadow-ink-06: rgba(14, 28, 22, 0.06);
+  --shadow-ink-08: rgba(14, 28, 22, 0.08);
+  --shadow-ink-10: rgba(14, 28, 22, 0.1);
+  --shadow-ink-12: rgba(14, 28, 22, 0.12);
+
+  --sidebar: #f3f7f5;
+  --sidebar-foreground: #0e1c16;
+  --sidebar-primary: #0c6b50;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e7efeb;
+  --sidebar-accent-foreground: #0c6b50;
+  --sidebar-border: #e5eae7;
+  --sidebar-ring: #0c6b50;
 }
 
 .dark {
-  --background: oklch(0.16 0.03 250);
-  --foreground: oklch(0.96 0.005 240);
+  /* Same studio at night — green-charcoal, never navy or neutral black */
+  --background: #0b1511;
+  --foreground: #e8efea;
 
-  --card: oklch(0.20 0.03 250);
-  --card-foreground: oklch(0.96 0.005 240);
+  --card: #101b16;
+  --card-foreground: #e8efea;
 
-  --popover: oklch(0.20 0.03 250);
-  --popover-foreground: oklch(0.96 0.005 240);
+  --popover: #101b16;
+  --popover-foreground: #e8efea;
 
-  --primary: oklch(0.85 0.12 220);
-  --primary-foreground: oklch(0.16 0.04 250);
+  --primary: #3fb98f;
+  --primary-foreground: #04120c;
 
-  --secondary: oklch(0.24 0.03 250);
-  --secondary-foreground: oklch(0.96 0.005 240);
+  --secondary: #16241d;
+  --secondary-foreground: #e8efea;
 
-  --muted: oklch(0.22 0.03 250);
-  --muted-foreground: oklch(0.65 0.02 240);
+  --muted: #16241d;
+  --muted-foreground: #9dada4;
+  --muted-foreground-subtle: #7d8c84;
 
-  --accent: oklch(0.78 0.16 215);
-  --accent-foreground: oklch(0.16 0.05 250);
+  --accent: #1b2c24;
+  --accent-foreground: #7ad0ad;
 
-  --destructive: oklch(0.70 0.19 22);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.78 0.16 215);
+  --destructive: #e4614f;
+  --success: #3fb98f;
+  --warning: #d9a03c;
 
-  --chart-1: oklch(0.85 0.12 220);
-  --chart-2: oklch(0.55 0.14 250);
-  --chart-3: oklch(0.70 0.10 200);
-  --chart-4: oklch(0.40 0.12 245);
-  --chart-5: oklch(0.78 0.10 215);
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.13);
+  --ring: #3fb98f;
 
-  --sidebar: oklch(0.18 0.03 250);
-  --sidebar-foreground: oklch(0.96 0.005 240);
-  --sidebar-primary: oklch(0.85 0.12 220);
-  --sidebar-primary-foreground: oklch(0.16 0.04 250);
-  --sidebar-accent: oklch(0.24 0.03 250);
-  --sidebar-accent-foreground: oklch(0.96 0.005 240);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.78 0.16 215);
+  --sunken: #0d1713;
+  --brand-subtle: #16291f;
+  --brand-border: rgba(63, 185, 143, 0.28);
+
+  --chart-1: #3fb98f;
+  --chart-2: #7ad0ad;
+  --chart-3: #1f8a68;
+  --chart-4: #d9a03c;
+  --chart-5: #9dada4;
+
+  /* Elevation on dark reads as depth, not glow */
+  --shadow-ink-04: rgba(0, 0, 0, 0.3);
+  --shadow-ink-05: rgba(0, 0, 0, 0.32);
+  --shadow-ink-06: rgba(0, 0, 0, 0.36);
+  --shadow-ink-08: rgba(0, 0, 0, 0.44);
+  --shadow-ink-10: rgba(0, 0, 0, 0.5);
+  --shadow-ink-12: rgba(0, 0, 0, 0.56);
+
+  --sidebar: #0d1713;
+  --sidebar-foreground: #e8efea;
+  --sidebar-primary: #3fb98f;
+  --sidebar-primary-foreground: #04120c;
+  --sidebar-accent: #17251e;
+  --sidebar-accent-foreground: #7ad0ad;
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-ring: #3fb98f;
 }
 
 @layer base {
@@ -153,9 +284,17 @@
   html {
     @apply font-sans;
   }
+  /* Clean grotesque throughout — the display face is the same family as
+     the body text, only tighter. Bricolage is reserved for the wordmark. */
   h1, h2, h3, h4, h5, h6,
   .font-heading {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
+  }
+  /* The "juke" wordmark only — navbar / sidebar / auth screens */
+  .wordmark {
+    font-family: var(--font-wordmark);
+    font-weight: 600;
+    letter-spacing: -0.04em;
   }
 }

@@ -41,6 +41,16 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
 
 export const formatDate = (d: Date) => dateFormatter.format(d);
 
+const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export const formatDateTime = (d: Date) => dateTimeFormatter.format(d);
+
 export function formatDateString(s: string | null) {
   if (!s) return null;
   const d = new Date(s);

@@ -50,7 +50,7 @@ export function CurrencySwitcher({
         {available.map((c) => (
           <DropdownMenuItem
             key={c}
-            onSelect={() => select(c)}
+            onClick={() => select(c)}
             className="font-mono"
           >
             {c}

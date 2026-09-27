@@ -66,6 +66,7 @@ const empty: ContactFormValues = {
   email: "",
   phone: "",
   role: "",
+  linkedinUrl: "",
   companyId: "",
   country: "",
   city: "",
@@ -81,7 +82,8 @@ function defaultsFromContact(c: Contact): ContactFormValues {
     lastName: c.lastName ?? "",
     email: c.email ?? "",
     phone: c.phone ?? "",
-    role: c.role ?? "",
+    role: c.role ?? c.title ?? "",
+    linkedinUrl: c.linkedinUrl ?? "",
     companyId: c.companyId ?? "",
     country: c.country ?? "",
     city: c.city ?? "",
@@ -157,9 +159,7 @@ export function ContactFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {children && (
-        <DialogTrigger render={children as React.ReactElement} />
-      )}
+      {children && <DialogTrigger render={children as React.ReactElement} />}
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
@@ -212,14 +212,25 @@ export function ContactFormDialog({
                   />
                 </Field>
               </div>
-              <Field>
-                <FieldLabel htmlFor="role">Role / title</FieldLabel>
-                <Input
-                  id="role"
-                  placeholder="e.g. Founder, CTO"
-                  {...form.register("role")}
-                />
-              </Field>
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="role">Role / title</FieldLabel>
+                  <Input
+                    id="role"
+                    placeholder="e.g. Founder, CTO"
+                    {...form.register("role")}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="linkedinUrl">LinkedIn</FieldLabel>
+                  <Input
+                    id="linkedinUrl"
+                    type="url"
+                    placeholder="https://linkedin.com/in/…"
+                    {...form.register("linkedinUrl")}
+                  />
+                </Field>
+              </div>
             </FieldGroup>
           </FieldSet>
 
@@ -247,27 +258,16 @@ export function ContactFormDialog({
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="addressLine1">Street</FieldLabel>
-                <Input
-                  id="addressLine1"
-                  {...form.register("addressLine1")}
-                />
+                <Input id="addressLine1" {...form.register("addressLine1")} />
               </Field>
               <Field>
-                <FieldLabel htmlFor="addressLine2">
-                  Street (line 2)
-                </FieldLabel>
-                <Input
-                  id="addressLine2"
-                  {...form.register("addressLine2")}
-                />
+                <FieldLabel htmlFor="addressLine2">Street (line 2)</FieldLabel>
+                <Input id="addressLine2" {...form.register("addressLine2")} />
               </Field>
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                 <Field>
                   <FieldLabel htmlFor="postalCode">Postal code</FieldLabel>
-                  <Input
-                    id="postalCode"
-                    {...form.register("postalCode")}
-                  />
+                  <Input id="postalCode" {...form.register("postalCode")} />
                 </Field>
                 <Field className="sm:col-span-2">
                   <FieldLabel htmlFor="city">City</FieldLabel>
@@ -279,10 +279,7 @@ export function ContactFormDialog({
                 <Select
                   value={country ? country : NO_COUNTRY}
                   onValueChange={(v) =>
-                    form.setValue(
-                      "country",
-                      !v || v === NO_COUNTRY ? "" : v,
-                    )
+                    form.setValue("country", !v || v === NO_COUNTRY ? "" : v)
                   }
                 >
                   <SelectTrigger id="country">

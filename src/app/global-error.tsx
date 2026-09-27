@@ -30,8 +30,8 @@ export default function GlobalError({
           alignItems: "center",
           justifyContent: "center",
           padding: "2rem",
-          background: "#0f172a",
-          color: "#f8fafc",
+          background: "#0b1511",
+          color: "#e8efea",
         }}
       >
         <div style={{ maxWidth: 480, textAlign: "center" }}>
@@ -45,7 +45,7 @@ export default function GlobalError({
           >
             Something went wrong
           </h1>
-          <p style={{ color: "#94a3b8", margin: 0, marginBottom: "1.5rem" }}>
+          <p style={{ color: "#9dada4", margin: 0, marginBottom: "1.5rem" }}>
             The page crashed before it could render. We&apos;ve logged the
             error — try reloading.
           </p>
@@ -54,7 +54,7 @@ export default function GlobalError({
               style={{
                 fontFamily: "ui-monospace, monospace",
                 fontSize: "0.75rem",
-                color: "#475569",
+                color: "#7d8c84",
                 marginBottom: "1.5rem",
               }}
             >
@@ -65,11 +65,11 @@ export default function GlobalError({
             type="button"
             onClick={reset}
             style={{
-              background: "#22d3ee",
-              color: "#0f172a",
+              background: "#3fb98f",
+              color: "#04120c",
               border: "none",
               padding: "0.6rem 1.2rem",
-              borderRadius: "0.5rem",
+              borderRadius: "8px",
               fontWeight: 600,
               cursor: "pointer",
             }}

@@ -31,13 +31,15 @@ import {
 import type { ImportResult } from "@/features/data-io/schemas";
 import { parseCsv } from "@/lib/csv/parse";
 
-type Entity = "companies" | "contacts";
+type Entity = "companies" | "contacts" | "leads";
 
 const HEADER_HINTS: Record<Entity, string> = {
   companies:
     "Required: name. Optional: industry, website, vat_number, address_line1, address_line2, postal_code, city, country, notes.",
   contacts:
     "Required: first_name (or full name in 'name'). Optional: last_name, email, phone, role, company, address_line1, address_line2, postal_code, city, country.",
+  leads:
+    "Same columns as contacts, plus optional status (new, contacted, qualified, unqualified, customer — default new) and source (default 'CSV import'). Emails already in the CRM are put on the leads board instead of duplicated; unknown companies are created.",
 };
 
 export function ImportCard() {
@@ -64,7 +66,11 @@ export function ImportCard() {
     onSuccess({ data }) {
       if (data) {
         setResult(data);
-        toast.success(`Imported ${data.inserted} contacts`);
+        toast.success(
+          data.updated
+            ? `Imported ${data.inserted} leads, ${data.updated} existing contacts marked as lead`
+            : `Imported ${data.inserted} ${entity === "leads" ? "leads" : "contacts"}`,
+        );
       }
     },
     onError({ error }) {
@@ -102,7 +108,7 @@ export function ImportCard() {
   const runImport = () => {
     if (rows.length === 0) return;
     if (entity === "companies") companies.execute({ rows });
-    else contacts.execute({ rows });
+    else contacts.execute({ rows, asLeads: entity === "leads" });
   };
 
   return (
@@ -132,6 +138,7 @@ export function ImportCard() {
                 <SelectContent>
                   <SelectItem value="companies">Companies</SelectItem>
                   <SelectItem value="contacts">Contacts</SelectItem>
+                  <SelectItem value="leads">Leads</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -230,6 +237,12 @@ export function ImportCard() {
                 <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                   {result.inserted} inserted
                 </span>
+                {!!result.updated && (
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {result.updated} existing contacts marked as lead
+                  </span>
+                )}
                 {result.skipped > 0 && (
                   <span className="text-muted-foreground">
                     {" · "}

@@ -13,8 +13,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   disconnectMailboxAction,
+  setAutoCreateLeadsAction,
   syncMyMailboxAction,
 } from "@/features/mail-accounts/actions";
 import type { MyMailAccount } from "@/features/mail-accounts/queries";
@@ -69,6 +71,20 @@ export function MailboxCard({
   const disconnect = useAction(disconnectMailboxAction, {
     onSuccess() {
       toast.success("Mailbox disconnected");
+      router.refresh();
+    },
+    onError({ error }) {
+      if (error.serverError) toast.error(error.serverError);
+    },
+  });
+
+  const autoLeads = useAction(setAutoCreateLeadsAction, {
+    onSuccess({ data }) {
+      toast.success(
+        data?.enabled
+          ? "New senders will now become leads"
+          : "Automatic leads from email turned off",
+      );
       router.refresh();
     },
     onError({ error }) {
@@ -137,6 +153,28 @@ export function MailboxCard({
                 </Button>
               </div>
             </div>
+            <label className="flex items-start gap-3 rounded-md border p-3">
+              <Checkbox
+                className="mt-0.5"
+                checked={!!account.autoCreateLeadsSince}
+                disabled={autoLeads.isExecuting}
+                onCheckedChange={(checked) =>
+                  autoLeads.execute({ enabled: checked === true })
+                }
+              />
+              <span className="space-y-0.5">
+                <span className="block text-sm font-medium">
+                  Turn new senders into leads
+                </span>
+                <span className="text-muted-foreground block text-xs">
+                  Mail sent directly to you by someone who isn&apos;t in the
+                  CRM yet creates a lead with a follow-up task. No-reply
+                  addresses, newsletters (Outlook&apos;s &ldquo;Other&rdquo;
+                  tab), your own domain and platforms like LinkedIn or Google
+                  are skipped. Only mail received after you switch this on.
+                </span>
+              </span>
+            </label>
             {account.lastError && (
               <p className="text-destructive flex items-start gap-2 text-sm">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
@@ -151,8 +189,9 @@ export function MailboxCard({
           </p>
         )}
         <p className="text-muted-foreground text-xs">
-          Only mail with people who exist as a contact is copied into the CRM.
-          The first sync looks back 30 days.
+          Only mail with people who exist as a contact (or, with the option
+          above, new leads) is copied into the CRM. The first sync looks back
+          30 days.
         </p>
       </CardContent>
     </Card>

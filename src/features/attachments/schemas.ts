@@ -11,6 +11,24 @@ export const ATTACHMENT_ENTITIES = [
 export const attachmentEntityEnum = z.enum(ATTACHMENT_ENTITIES);
 export type AttachmentEntity = z.infer<typeof attachmentEntityEnum>;
 
+// Lets people tell a signed contract apart from a random screenshot.
+export const ATTACHMENT_CATEGORIES = [
+  "quote",
+  "contract",
+  "invoice",
+  "other",
+] as const;
+
+export const attachmentCategoryEnum = z.enum(ATTACHMENT_CATEGORIES);
+export type AttachmentCategory = z.infer<typeof attachmentCategoryEnum>;
+
+export const ATTACHMENT_CATEGORY_LABELS: Record<AttachmentCategory, string> = {
+  quote: "Quote",
+  contract: "Contract",
+  invoice: "Invoice",
+  other: "Other",
+};
+
 export const idSchema = z.object({ id: z.uuid() });
 
 export const downloadSchema = z.object({ id: z.uuid() });

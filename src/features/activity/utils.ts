@@ -9,6 +9,8 @@ import {
   TrendingUp,
   UserPlus,
 } from "lucide-react";
+import { NOTE_KIND_META } from "@/features/notes/kind-meta";
+import type { NoteKind } from "@/features/notes/schemas";
 import type { Activity } from "@/lib/db/schema";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -18,6 +20,7 @@ const TYPE_LABEL: Record<string, string> = {
   task: "task",
   note: "note",
   quote: "quote",
+  ticket: "ticket",
 };
 
 const PATH_FOR: Record<string, string> = {
@@ -25,6 +28,7 @@ const PATH_FOR: Record<string, string> = {
   company: "/companies",
   deal: "/deals",
   quote: "/quotes",
+  ticket: "/tickets",
 };
 
 export type ActivityDescription = {
@@ -74,7 +78,12 @@ export function describeActivity(a: Activity): ActivityDescription {
         text: `Moved ${name} from ${meta.from ?? "?"} to ${meta.to ?? "?"}`,
         href,
         icon: TrendingUp,
-        tone: meta.to === "won" ? "positive" : meta.to === "lost" ? "warn" : "neutral",
+        tone:
+          meta.to === "won"
+            ? "positive"
+            : meta.to === "lost"
+              ? "warn"
+              : "neutral",
       };
     case "completed":
       return {
@@ -82,13 +91,25 @@ export function describeActivity(a: Activity): ActivityDescription {
         icon: CheckCircle2,
         tone: "positive",
       };
-    case "note_added":
+    case "note_added": {
+      // A "note" can also be a logged call, WhatsApp, SMS or meeting report.
+      const kind = meta.kind as NoteKind | undefined;
+      if (kind && kind !== "note") {
+        const kindMeta = NOTE_KIND_META[kind];
+        return {
+          text: `Logged a ${kindMeta.label.toLowerCase()} on ${typeLabel}`,
+          href,
+          icon: kindMeta.icon,
+          tone: "neutral",
+        };
+      }
       return {
         text: `Added a note to ${typeLabel}`,
         href,
         icon: FileText,
         tone: "neutral",
       };
+    }
     case "assigned":
       return {
         text: `Assigned ${typeLabel} ${name}`,
@@ -113,8 +134,7 @@ export function relativeTime(d: Date): string {
   if (abs < 60) return RELATIVE.format(seconds, "second");
   if (abs < 3600) return RELATIVE.format(Math.round(seconds / 60), "minute");
   if (abs < 86400) return RELATIVE.format(Math.round(seconds / 3600), "hour");
-  if (abs < 604800)
-    return RELATIVE.format(Math.round(seconds / 86400), "day");
+  if (abs < 604800) return RELATIVE.format(Math.round(seconds / 86400), "day");
   return RELATIVE.format(Math.round(seconds / 604800), "week");
 }
 

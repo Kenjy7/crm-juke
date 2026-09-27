@@ -16,7 +16,9 @@ import {
   isStorageConfigured,
 } from "@/lib/supabase/admin";
 import {
+  ATTACHMENT_CATEGORIES,
   ATTACHMENT_ENTITIES,
+  type AttachmentCategory,
   type AttachmentEntity,
   MAX_UPLOAD_BYTES,
 } from "@/features/attachments/schemas";
@@ -25,6 +27,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ENTITIES = new Set<string>(ATTACHMENT_ENTITIES);
+const CATEGORIES = new Set<string>(ATTACHMENT_CATEGORIES);
 
 async function entityBelongsToWorkspace(
   entity: AttachmentEntity,
@@ -70,6 +73,10 @@ export async function POST(req: Request) {
   const file = form.get("file");
   const entity = String(form.get("entity") ?? "");
   const entityId = String(form.get("entityId") ?? "");
+  const rawCategory = String(form.get("category") ?? "other");
+  const category: AttachmentCategory = CATEGORIES.has(rawCategory)
+    ? (rawCategory as AttachmentCategory)
+    : "other";
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "File is required" }, { status: 400 });
@@ -129,6 +136,7 @@ export async function POST(req: Request) {
       entity: entity as AttachmentEntity,
       entityId,
       fileName: file.name,
+      category,
       mimeType: file.type || null,
       sizeBytes: file.size,
       storagePath,
@@ -142,7 +150,10 @@ export async function POST(req: Request) {
       .from(ATTACHMENTS_BUCKET)
       .remove([storagePath])
       .catch(() => {});
-    return NextResponse.json({ error: "Failed to record upload" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to record upload" },
+      { status: 500 },
+    );
   }
 
   return NextResponse.json({ id: row.id, fileName: file.name });

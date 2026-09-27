@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import {
   Bricolage_Grotesque,
-  Inter,
-  JetBrains_Mono,
+  Geist,
+  Geist_Mono,
 } from "next/font/google";
 import { cookies } from "next/headers";
 import { Toaster } from "@/components/ui/sonner";
@@ -13,19 +13,27 @@ import {
 } from "@/components/theme-provider";
 import "./globals.css";
 
-const sans = Inter({
+// Juke house style: one clean grotesque for body and headings alike.
+// Bricolage is reserved for the "juke" wordmark (see .wordmark in globals.css).
+const sans = Geist({
   variable: "--font-sans",
   subsets: ["latin"],
   display: "swap",
 });
 
-const display = Bricolage_Grotesque({
+const display = Geist({
   variable: "--font-display",
   subsets: ["latin"],
   display: "swap",
 });
 
-const mono = JetBrains_Mono({
+const wordmark = Bricolage_Grotesque({
+  variable: "--font-wordmark",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const mono = Geist_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
   display: "swap",
@@ -58,7 +66,7 @@ export default async function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sans.variable} ${display.variable} ${mono.variable} h-full antialiased ${initialResolved}`}
+      className={`${sans.variable} ${display.variable} ${wordmark.variable} ${mono.variable} h-full antialiased ${initialResolved}`}
       style={{ colorScheme: initialResolved }}
     >
       <body className="bg-background text-foreground min-h-full font-sans flex flex-col">

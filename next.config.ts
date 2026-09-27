@@ -26,12 +26,13 @@ export default withSentryConfig(nextConfig, {
   // ad-blockers that would otherwise drop the events.
   tunnelRoute: "/monitoring",
 
-  // Skip source-map upload entirely when no auth token is set (e.g.
-  // local dev), instead of failing the build.
-  disableLogger: true,
   widenClientFileUpload: true,
 
-  // Don't run the Sentry build hooks in `next dev` — they slow the
-  // hot-reload loop without producing anything useful.
-  automaticVercelMonitors: false,
+  // Webpack-only options (ignored under Turbopack, the Next 16 default).
+  // Strip Sentry's debug logging from the bundle; no Vercel cron monitors
+  // since we host on Netlify.
+  webpack: {
+    treeshake: { removeDebugLogging: true },
+    automaticVercelMonitors: false,
+  },
 });

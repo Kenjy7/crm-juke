@@ -37,10 +37,9 @@ import {
 } from "@/features/companies/components/company-combobox";
 import { ContactCombobox } from "@/features/contacts/components/contact-combobox";
 import type { ContactSelectOption } from "@/features/contacts/queries";
-import {
-  createDealAction,
-  updateDealAction,
-} from "@/features/deals/actions";
+import { MemberCombobox } from "@/features/members/components/member-combobox";
+import type { MemberSelectOption } from "@/features/members/queries";
+import { createDealAction, updateDealAction } from "@/features/deals/actions";
 import { STAGE_LABELS } from "@/features/deals/components/stage-badge";
 import {
   DEAL_CURRENCIES,
@@ -58,6 +57,7 @@ type Props = {
   deal?: Deal;
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
+  members?: MemberSelectOption[];
   customFieldDefinitions?: CustomFieldDefinition[];
   defaultCompanyId?: string | null;
   defaultContactId?: string | null;
@@ -73,6 +73,7 @@ const empty: DealFormValues = {
   stage: "new",
   contactId: "",
   companyId: "",
+  ownerId: "",
   expectedCloseDate: "",
   customFields: {},
 };
@@ -88,6 +89,7 @@ function defaultsFromDeal(d: Deal): DealFormValues {
     stage: d.stage,
     contactId: d.contactId ?? "",
     companyId: d.companyId ?? "",
+    ownerId: d.ownerId ?? "",
     expectedCloseDate: d.expectedCloseDate ?? "",
     customFields: (d.customFields as DealFormValues["customFields"]) ?? {},
   };
@@ -98,6 +100,7 @@ export function DealFormDialog({
   deal,
   companies,
   contacts,
+  members = [],
   customFieldDefinitions = [],
   defaultCompanyId,
   defaultContactId,
@@ -163,13 +166,12 @@ export function DealFormDialog({
   const currency = form.watch("currency");
   const companyId = form.watch("companyId");
   const contactId = form.watch("contactId");
+  const ownerId = form.watch("ownerId");
   const closeDate = form.watch("expectedCloseDate");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {children && (
-        <DialogTrigger render={children as React.ReactElement} />
-      )}
+      {children && <DialogTrigger render={children as React.ReactElement} />}
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
@@ -199,9 +201,7 @@ export function DealFormDialog({
                   placeholder="0.00"
                   {...form.register("value")}
                 />
-                <FieldDescription>
-                  Format: 1234 or 1234.56
-                </FieldDescription>
+                <FieldDescription>Format: 1234 or 1234.56</FieldDescription>
                 <FieldError>{errors.value?.message}</FieldError>
               </Field>
               <Field>
@@ -276,20 +276,37 @@ export function DealFormDialog({
               </Field>
             </div>
 
-            <Field>
-              <FieldLabel htmlFor="expectedCloseDate">
-                Expected close date
-              </FieldLabel>
-              <DatePicker
-                id="expectedCloseDate"
-                value={closeDate}
-                onChange={(v) =>
-                  form.setValue("expectedCloseDate", v, {
-                    shouldDirty: true,
-                  })
-                }
-              />
-            </Field>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="expectedCloseDate">
+                  Expected close date
+                </FieldLabel>
+                <DatePicker
+                  id="expectedCloseDate"
+                  value={closeDate}
+                  onChange={(v) =>
+                    form.setValue("expectedCloseDate", v, {
+                      shouldDirty: true,
+                    })
+                  }
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="ownerId">Owner</FieldLabel>
+                <MemberCombobox
+                  id="ownerId"
+                  members={members}
+                  value={ownerId || null}
+                  onChange={(v) =>
+                    form.setValue("ownerId", v ?? "", { shouldDirty: true })
+                  }
+                  placeholder="Unassigned"
+                />
+                <FieldDescription>
+                  Drives the sales team report.
+                </FieldDescription>
+              </Field>
+            </div>
           </FieldGroup>
 
           {customFieldDefinitions.length > 0 && (

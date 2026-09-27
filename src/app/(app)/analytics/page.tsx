@@ -5,6 +5,7 @@ import { ForecastChart } from "@/features/analytics/components/forecast-chart";
 import { HeadlineCards } from "@/features/analytics/components/headline-cards";
 import { PipelineByStage } from "@/features/analytics/components/pipeline-by-stage";
 import { QuoteFunnel } from "@/features/analytics/components/quote-funnel";
+import { TeamPerformance } from "@/features/analytics/components/team-performance";
 import { TopCustomers } from "@/features/analytics/components/top-customers";
 import { WonByMonthChart } from "@/features/analytics/components/won-by-month-chart";
 import { loadAnalytics } from "@/features/analytics/queries";
@@ -34,10 +35,7 @@ export default async function AnalyticsPage({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <WonByMonthChart data={data.wonByMonth} currency={data.currency} />
-        <ForecastChart
-          data={data.forecastByMonth}
-          currency={data.currency}
-        />
+        <ForecastChart forecast={data.forecast} currency={data.currency} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -50,6 +48,8 @@ export default async function AnalyticsPage({
           currency={data.currency}
         />
       </div>
+
+      <TeamPerformance rows={data.team} currency={data.currency} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <QuoteFunnel rows={data.quotesByStatus} currency={data.currency} />

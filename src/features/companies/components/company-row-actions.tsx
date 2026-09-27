@@ -40,7 +40,7 @@ export function CompanyRowActions({ company }: { company: Company }) {
           }
         />
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+          <DropdownMenuItem onClick={() => setEditOpen(true)}>
             <Pencil className="size-4" />
             Edit
           </DropdownMenuItem>
@@ -48,7 +48,7 @@ export function CompanyRowActions({ company }: { company: Company }) {
           <DropdownMenuItem
             variant="destructive"
             disabled={del.isExecuting}
-            onSelect={() => del.execute({ id: company.id })}
+            onClick={() => del.execute({ id: company.id })}
           >
             <Trash2 className="size-4" />
             Delete

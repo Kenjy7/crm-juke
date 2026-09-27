@@ -51,7 +51,7 @@ export const VatRatePicker = forwardRef<HTMLInputElement, Props>(
             {BE_VAT_PRESETS.map((preset) => (
               <DropdownMenuItem
                 key={preset.value}
-                onSelect={() => onPresetSelect?.(preset.value)}
+                onClick={() => onPresetSelect?.(preset.value)}
               >
                 <span className="font-mono">{preset.label}</span>
                 <span className="text-muted-foreground ml-2 truncate text-xs">

@@ -18,6 +18,7 @@ export async function getMyMailAccount() {
         displayName: mailAccounts.displayName,
         lastSyncedAt: mailAccounts.lastSyncedAt,
         lastError: mailAccounts.lastError,
+        autoCreateLeadsSince: mailAccounts.autoCreateLeadsSince,
         createdAt: mailAccounts.createdAt,
       })
       .from(mailAccounts)

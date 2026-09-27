@@ -1,19 +1,26 @@
 "use client";
 
 import {
+  BookOpen,
   Briefcase,
   Building2,
+  CalendarDays,
   CheckSquare,
   Clock,
   FileText,
   Inbox,
   KanbanSquare,
   LayoutDashboard,
+  LifeBuoy,
+  Megaphone,
   Receipt,
   RefreshCw,
   Search,
   Settings,
+  Target,
+  UserPlus,
   Users,
+  Workflow,
 } from "lucide-react";
 import {
   Sidebar,
@@ -35,11 +42,13 @@ const NAV_GROUPS = [
       { href: "/search", label: "Search", icon: Search },
       { href: "/inbox", label: "Inbox", icon: Inbox },
       { href: "/tasks", label: "Tasks", icon: CheckSquare },
+      { href: "/calendar", label: "Calendar", icon: CalendarDays },
     ],
   },
   {
     label: "CRM",
     items: [
+      { href: "/leads", label: "Leads", icon: UserPlus },
       { href: "/companies", label: "Companies", icon: Building2 },
       { href: "/contacts", label: "Contacts", icon: Users },
       { href: "/deals", label: "Deals", icon: Briefcase },
@@ -53,6 +62,21 @@ const NAV_GROUPS = [
       { href: "/invoices", label: "Invoices", icon: Receipt },
       { href: "/recurring", label: "Recurring", icon: RefreshCw },
       { href: "/time", label: "Time", icon: Clock },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [
+      { href: "/marketing", label: "Campaigns", icon: Megaphone },
+      { href: "/marketing/segments", label: "Segments", icon: Target },
+      { href: "/marketing/sequences", label: "Sequences", icon: Workflow },
+    ],
+  },
+  {
+    label: "Service",
+    items: [
+      { href: "/tickets", label: "Tickets", icon: LifeBuoy },
+      { href: "/kb", label: "Knowledge base", icon: BookOpen },
     ],
   },
 ] as const;
@@ -78,7 +102,7 @@ export function AppSidebar({
           <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
             <span className="truncate font-semibold">{workspaceName}</span>
             <span className="text-muted-foreground truncate text-xs">
-              CRM Juke
+              <span className="wordmark">juke</span> CRM
             </span>
           </div>
         </div>

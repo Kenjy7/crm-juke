@@ -1,4 +1,10 @@
-import { Briefcase, CheckSquare, TrendingUp, Trophy } from "lucide-react";
+import {
+  Briefcase,
+  CheckSquare,
+  TrendingUp,
+  Trophy,
+  UserPlus,
+} from "lucide-react";
 import {
   Card,
   CardContent,
@@ -12,11 +18,13 @@ export function StatsCards({
   pipelineValueCents,
   wonThisMonthCents,
   tasksDueCount,
+  newLeadCount,
 }: {
   openDealCount: number;
   pipelineValueCents: bigint;
   wonThisMonthCents: bigint;
   tasksDueCount: number;
+  newLeadCount: number;
 }) {
   const items = [
     {
@@ -39,10 +47,15 @@ export function StatsCards({
       value: tasksDueCount.toString(),
       icon: CheckSquare,
     },
+    {
+      label: "New leads",
+      value: newLeadCount.toString(),
+      icon: UserPlus,
+    },
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
       {items.map(({ label, value, icon: Icon }) => (
         <Card
           key={label}

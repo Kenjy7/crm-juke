@@ -5,6 +5,8 @@ const optionalText = (max: number) => z.string().trim().max(max);
 export const companyFormSchema = z.object({
   name: z.string().trim().min(1, "Required").max(200),
   website: optionalText(500),
+  email: z.union([z.literal(""), z.email("Invalid email")]),
+  phone: optionalText(50),
   industry: optionalText(100),
   vatNumber: optionalText(50),
   country: z.string().trim().max(2),

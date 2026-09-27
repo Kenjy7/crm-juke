@@ -10,14 +10,15 @@ export async function StatsCardsAsync() {
       pipelineValueCents={stats.pipelineValueCents}
       wonThisMonthCents={stats.wonThisMonthCents}
       tasksDueCount={stats.tasksDueCount}
+      newLeadCount={stats.newLeadCount}
     />
   );
 }
 
 export function StatsCardsSkeleton() {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, i) => (
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+      {Array.from({ length: 5 }).map((_, i) => (
         <div
           key={i}
           className="bg-card ring-foreground/10 flex flex-col gap-3 rounded-xl p-4 ring-1"

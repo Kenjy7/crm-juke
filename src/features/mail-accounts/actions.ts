@@ -69,3 +69,32 @@ export const disconnectMailboxAction = workspaceActionClient
     revalidatePath("/settings/email");
     return { ok: true };
   });
+
+export const setAutoCreateLeadsAction = workspaceActionClient
+  .inputSchema(z.object({ enabled: z.boolean() }))
+  .action(async ({ parsedInput, ctx }) => {
+    const [row] = await ctx.db
+      .update(mailAccounts)
+      .set(
+        parsedInput.enabled
+          ? {
+              autoCreateLeadsSince: new Date(),
+              // Delta links pin their $select; restart the inbox round so
+              // Graph returns inferenceClassification (the newsletter
+              // filter). Re-stored mail upserts, and nothing before the
+              // timestamp above becomes a lead.
+              inboxSyncLink: null,
+            }
+          : { autoCreateLeadsSince: null },
+      )
+      .where(
+        and(
+          eq(mailAccounts.userId, ctx.userId),
+          eq(mailAccounts.workspaceId, ctx.workspaceId),
+        ),
+      )
+      .returning({ id: mailAccounts.id });
+    if (!row) throw new ActionError("No mailbox connected");
+    revalidatePath("/settings/email");
+    return { enabled: parsedInput.enabled };
+  });

@@ -3,11 +3,14 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailMessages, mailAccounts, type MailAccount } from "@/lib/db/schema";
 import { matchContactByEmail } from "@/features/email/match";
+import { createLeadFromEmail, isLeadCandidate } from "./auto-lead";
 import { getAccessToken, graphFetch, MicrosoftAuthError } from "./microsoft";
 
 // Pulls Inbox + Sent Items through Graph delta queries and stores every
 // message that involves a known contact. Mail with strangers stays in
-// Outlook only — the CRM is not a second mail client.
+// Outlook only — the CRM is not a second mail client — unless the mailbox
+// opted into autoCreateLeadsSince, in which case a likely prospect writing in
+// becomes a new lead (see auto-lead.ts).
 //
 // Runs with the service-role db (cron has no user); every write is scoped
 // by the account's workspaceId explicitly.
@@ -30,6 +33,7 @@ const SELECT = [
   "sentDateTime",
   "isRead",
   "isDraft",
+  "inferenceClassification",
   "body",
 ].join(",");
 
@@ -48,6 +52,7 @@ type GraphMessage = {
   sentDateTime?: string | null;
   isRead?: boolean;
   isDraft?: boolean;
+  inferenceClassification?: string | null;
   body?: { contentType?: string; content?: string } | null;
 };
 
@@ -120,7 +125,22 @@ async function storeMessage(
     .map((a) => a.email)
     .filter((e) => e !== own);
 
-  const match = await matchContactByEmail(db, account.workspaceId, candidates);
+  let match = await matchContactByEmail(db, account.workspaceId, candidates);
+  if (
+    !match &&
+    folder.direction === "inbound" &&
+    isLeadCandidate(account, {
+      from,
+      to: to.map((a) => a.email),
+      receivedAt: m.receivedDateTime ? new Date(m.receivedDateTime) : null,
+      inferenceClassification: m.inferenceClassification,
+    })
+  ) {
+    match = await createLeadFromEmail(account, {
+      from,
+      subject: m.subject ?? null,
+    });
+  }
   if (!match) return false;
 
   const isHtml = m.body?.contentType?.toLowerCase() === "html";

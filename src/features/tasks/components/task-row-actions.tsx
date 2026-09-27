@@ -56,7 +56,7 @@ export function TaskRowActions({
           }
         />
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+          <DropdownMenuItem onClick={() => setEditOpen(true)}>
             <Pencil className="size-4" />
             Edit
           </DropdownMenuItem>
@@ -64,7 +64,7 @@ export function TaskRowActions({
           <DropdownMenuItem
             variant="destructive"
             disabled={del.isExecuting}
-            onSelect={() => del.execute({ id: task.id })}
+            onClick={() => del.execute({ id: task.id })}
           >
             <Trash2 className="size-4" />
             Delete

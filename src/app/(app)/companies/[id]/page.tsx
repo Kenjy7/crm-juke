@@ -3,12 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityTimeline } from "@/features/activity/components/activity-timeline";
 import { listActivitiesFor } from "@/features/activity/queries";
@@ -28,8 +23,9 @@ import { MeetingsList } from "@/features/meetings/components/meetings-list";
 import { listMeetingsFor } from "@/features/meetings/queries";
 import { EntityTags } from "@/features/tags/components/entity-tags";
 import { isApolloConfigured } from "@/lib/apollo";
-import { NotesSection } from "@/features/notes/components/notes-section";
-import { listNotesFor } from "@/features/notes/queries";
+import { HistoryCard } from "@/features/history/components/history-card";
+import { listHistoryFor } from "@/features/history/queries";
+import { LinkedDocumentsCard } from "@/features/documents/components/linked-documents-card";
 import { isAiConfigured } from "@/lib/ai/client";
 import { COUNTRY_NAMES } from "@/lib/countries";
 
@@ -42,9 +38,9 @@ export default async function CompanyDetailPage({
   const company = await getCompany(id);
   if (!company) notFound();
 
-  const [notes, activities, customFieldDefinitions, attachments, meetings] =
+  const [history, activities, customFieldDefinitions, attachments, meetings] =
     await Promise.all([
-      listNotesFor("company", company.id),
+      listHistoryFor({ companyId: company.id }),
       listActivitiesFor("company", company.id),
       listDefinitionsFor("company"),
       listAttachmentsFor("company", company.id),
@@ -55,7 +51,9 @@ export default async function CompanyDetailPage({
     company.addressLine1,
     company.addressLine2,
     [company.postalCode, company.city].filter(Boolean).join(" "),
-    company.country ? COUNTRY_NAMES[company.country] ?? company.country : null,
+    company.country
+      ? (COUNTRY_NAMES[company.country] ?? company.country)
+      : null,
   ].filter(Boolean);
 
   return (
@@ -128,15 +126,13 @@ export default async function CompanyDetailPage({
       <Tabs defaultValue="overview">
         <TabsList variant="line">
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="history">
+            History {history.length > 0 && `(${history.length})`}
+          </TabsTrigger>
           <TabsTrigger value="meetings">
             Meetings {meetings.length > 0 && `(${meetings.length})`}
           </TabsTrigger>
-          <TabsTrigger value="files">
-            Files {attachments.length > 0 && `(${attachments.length})`}
-          </TabsTrigger>
-          <TabsTrigger value="notes">
-            Notes {notes.length > 0 && `(${notes.length})`}
-          </TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
 
@@ -150,6 +146,17 @@ export default async function CompanyDetailPage({
                 <DetailRow label="VAT" value={company.vatNumber} />
                 <DetailRow label="Industry" value={company.industry} />
                 <DetailRow label="Website" value={company.website} />
+                <DetailRow
+                  label="Email"
+                  value={company.email}
+                  href={company.email ? `mailto:${company.email}` : null}
+                />
+                <DetailRow
+                  label="Phone"
+                  value={company.phone}
+                  href={company.phone ? `tel:${company.phone}` : null}
+                />
+                <DetailRow label="LinkedIn" value={company.linkedinUrl} />
               </CardContent>
             </Card>
 
@@ -213,25 +220,28 @@ export default async function CompanyDetailPage({
           </div>
         </TabsContent>
 
+        <TabsContent value="history" className="mt-4">
+          <HistoryCard
+            relatedType="company"
+            relatedId={company.id}
+            items={history}
+          />
+        </TabsContent>
+
         <TabsContent value="meetings" className="mt-4">
           <MeetingsList meetings={meetings} />
         </TabsContent>
 
-        <TabsContent value="files" className="mt-4">
-          <AttachmentsCard
-            entity="company"
-            entityId={company.id}
-            attachments={attachments}
-            storageConfigured={isStorageConfigured()}
-          />
-        </TabsContent>
-
-        <TabsContent value="notes" className="mt-4">
-          <NotesSection
-            relatedType="company"
-            relatedId={company.id}
-            notes={notes}
-          />
+        <TabsContent value="documents" className="mt-4">
+          <div className="space-y-4">
+            <LinkedDocumentsCard items={history} />
+            <AttachmentsCard
+              entity="company"
+              entityId={company.id}
+              attachments={attachments}
+              storageConfigured={isStorageConfigured()}
+            />
+          </div>
         </TabsContent>
 
         <TabsContent value="activity" className="mt-4">
@@ -245,14 +255,22 @@ export default async function CompanyDetailPage({
 function DetailRow({
   label,
   value,
+  href,
 }: {
   label: string;
   value: string | null;
+  href?: string | null;
 }) {
   return (
     <div className="flex justify-between gap-4">
       <span className="text-muted-foreground">{label}</span>
-      <span className="text-right">{value || "—"}</span>
+      {value && href ? (
+        <a href={href} className="truncate text-right hover:underline">
+          {value}
+        </a>
+      ) : (
+        <span className="truncate text-right">{value || "—"}</span>
+      )}
     </div>
   );
 }

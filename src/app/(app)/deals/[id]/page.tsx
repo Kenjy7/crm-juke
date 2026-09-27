@@ -2,12 +2,7 @@ import { ArrowLeft, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ActivityTimeline } from "@/features/activity/components/activity-timeline";
 import { listActivitiesFor } from "@/features/activity/queries";
@@ -15,6 +10,7 @@ import { EmailDrafter } from "@/features/ai/components/email-drafter";
 import { RecordSummaryPanel } from "@/features/ai/components/record-summary-panel";
 import { listCompaniesForSelect } from "@/features/companies/queries";
 import { listContactsForSelect } from "@/features/contacts/queries";
+import { listMembersForSelect } from "@/features/members/queries";
 import { CustomFieldsDisplay } from "@/features/custom-fields/components/custom-fields-section";
 import { listDefinitionsFor } from "@/features/custom-fields/queries";
 import { AttachmentsCard } from "@/features/attachments/components/attachments-card";
@@ -40,10 +36,11 @@ export default async function DealDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [row, companies, contacts] = await Promise.all([
+  const [row, companies, contacts, members] = await Promise.all([
     getDeal(id),
     listCompaniesForSelect(),
     listContactsForSelect(),
+    listMembersForSelect(),
   ]);
   if (!row) notFound();
 
@@ -111,6 +108,7 @@ export default async function DealDetailPage({
               deal={deal}
               companies={companies}
               contacts={contacts}
+              members={members}
               customFieldDefinitions={customFieldDefinitions}
             >
               <Button variant="outline">
@@ -260,11 +258,7 @@ export default async function DealDetailPage({
         </TabsContent>
 
         <TabsContent value="notes" className="mt-4">
-          <NotesSection
-            relatedType="deal"
-            relatedId={deal.id}
-            notes={notes}
-          />
+          <NotesSection relatedType="deal" relatedId={deal.id} notes={notes} />
         </TabsContent>
 
         <TabsContent value="activity" className="mt-4">

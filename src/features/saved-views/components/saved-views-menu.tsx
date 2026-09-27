@@ -105,7 +105,7 @@ export function SavedViewsMenu({
             views.map((view) => (
               <DropdownMenuItem
                 key={view.id}
-                onSelect={() => goTo(view.queryString)}
+                onClick={() => goTo(view.queryString)}
                 className="flex items-center justify-between gap-2"
               >
                 <span className="truncate">{view.name}</span>
@@ -128,7 +128,7 @@ export function SavedViewsMenu({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={!hasFilters || !!activeView}
-            onSelect={() => setSaveOpen(true)}
+            onClick={() => setSaveOpen(true)}
           >
             <BookmarkPlus className="size-4" />
             Save current view…

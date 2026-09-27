@@ -47,7 +47,7 @@ export function ContactRowActions({
           }
         />
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+          <DropdownMenuItem onClick={() => setEditOpen(true)}>
             <Pencil className="size-4" />
             Edit
           </DropdownMenuItem>
@@ -55,7 +55,7 @@ export function ContactRowActions({
           <DropdownMenuItem
             variant="destructive"
             disabled={del.isExecuting}
-            onSelect={() => del.execute({ id: contact.id })}
+            onClick={() => del.execute({ id: contact.id })}
           >
             <Trash2 className="size-4" />
             Delete

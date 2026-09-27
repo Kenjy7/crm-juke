@@ -349,7 +349,7 @@ function MemberRow({
               <DropdownMenuItem
                 key={r}
                 disabled={r === member.role || updateRole.isExecuting}
-                onSelect={() =>
+                onClick={() =>
                   updateRole.execute({ userId: member.userId, role: r })
                 }
               >

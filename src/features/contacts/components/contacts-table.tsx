@@ -1,11 +1,17 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Trash2, UserPlus } from "lucide-react";
 import { useAction } from "next-safe-action/hooks";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Table,
   TableBody,
@@ -20,6 +26,8 @@ import type { CompanyOption } from "@/features/companies/components/company-comb
 import { bulkSoftDeleteContactsAction } from "@/features/contacts/actions";
 import { ContactRowActions } from "@/features/contacts/components/contact-row-actions";
 import type { ContactListItem } from "@/features/contacts/queries";
+import { bulkSetLeadStatusAction } from "@/features/leads/actions";
+import { LEAD_STATUSES, LEAD_STATUS_LABELS } from "@/features/leads/schemas";
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "2-digit",
@@ -45,6 +53,16 @@ export function ContactsTable({
   const bulkDelete = useAction(bulkSoftDeleteContactsAction, {
     onSuccess({ data }) {
       toast.success(`${data?.count ?? 0} contacts moved to trash`);
+      sel.clear();
+    },
+    onError({ error }) {
+      if (error.serverError) toast.error(error.serverError);
+    },
+  });
+
+  const bulkLead = useAction(bulkSetLeadStatusAction, {
+    onSuccess({ data }) {
+      toast.success(`${data?.count ?? 0} contacts updated on the leads board`);
       sel.clear();
     },
     onError({ error }) {
@@ -136,6 +154,33 @@ export function ContactsTable({
       </div>
 
       <BulkActionBar count={sel.count} onClear={sel.clear}>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={bulkLead.isExecuting}
+                className="rounded-full"
+              >
+                <UserPlus className="size-4" />
+                Mark as lead
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="center" side="top">
+            {LEAD_STATUSES.map((status) => (
+              <DropdownMenuItem
+                key={status}
+                onClick={() =>
+                  bulkLead.execute({ ids: [...sel.ids], status })
+                }
+              >
+                {LEAD_STATUS_LABELS[status]}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           variant="ghost"
           size="sm"

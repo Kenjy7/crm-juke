@@ -21,6 +21,7 @@ export const contactFormSchema = z.object({
   email: optionalEmail,
   phone: optionalText(50),
   role: optionalText(100),
+  linkedinUrl: optionalText(500),
   companyId: optionalCompanyId,
   country: z.string().trim().max(2),
   city: optionalText(100),

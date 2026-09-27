@@ -10,6 +10,7 @@ import {
   markAllEmailsReadAction,
   markEmailReadAction,
 } from "@/features/email/actions";
+import { CreateTicketFromEmailButton } from "@/features/tickets/components/create-ticket-from-email-button";
 
 type Row = {
   id: string;
@@ -120,6 +121,9 @@ export function InboxList({ rows }: { rows: Row[] }) {
                   </p>
                 )}
               </div>
+              {r.direction === "inbound" && (
+                <CreateTicketFromEmailButton emailId={r.id} />
+              )}
             </li>
           );
         })}

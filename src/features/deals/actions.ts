@@ -4,7 +4,8 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/activity";
-import { deals, pipelineStages } from "@/lib/db/schema";
+import type { db } from "@/lib/db";
+import { deals, pipelineStages, workspaceMembers } from "@/lib/db/schema";
 import { parseAmountToCents } from "@/lib/format";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { fireTrigger } from "@/features/automations/engine";
@@ -20,6 +21,8 @@ import {
 } from "./schemas";
 import { orNull } from "@/lib/form-helpers";
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 function toRow(input: DealFormValues) {
   const cents = parseAmountToCents(input.value);
   return {
@@ -29,17 +32,49 @@ function toRow(input: DealFormValues) {
     stage: input.stage,
     contactId: orNull(input.contactId),
     companyId: orNull(input.companyId),
+    ownerId: orNull(input.ownerId),
     expectedCloseDate: orNull(input.expectedCloseDate),
     customFields: input.customFields ?? {},
   };
 }
 
+// Actions are reachable by direct POST, so the owner id coming off the wire
+// is untrusted — it must belong to a member of this workspace, otherwise a
+// deal could be parked on a stranger's id and pollute the team report.
+async function assertOwnerIsMember(
+  db: Tx,
+  workspaceId: string,
+  ownerId: string | null,
+) {
+  if (!ownerId) return;
+  const [member] = await db
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        eq(workspaceMembers.userId, ownerId),
+      ),
+    )
+    .limit(1);
+  if (!member) throw new ActionError("Owner is not a member of this workspace");
+}
+
 export const createDealAction = workspaceActionClient
   .inputSchema(dealFormSchema)
   .action(async ({ parsedInput, ctx }) => {
+    const values = toRow(parsedInput);
+    await assertOwnerIsMember(ctx.db, ctx.workspaceId, values.ownerId);
+
     const [row] = await ctx.db
       .insert(deals)
-      .values({ ...toRow(parsedInput), workspaceId: ctx.workspaceId })
+      // An unassigned deal never shows up in the team report, so default
+      // ownership to whoever created it.
+      .values({
+        ...values,
+        ownerId: values.ownerId ?? ctx.userId,
+        workspaceId: ctx.workspaceId,
+      })
       .returning({ id: deals.id });
 
     if (!row) throw new ActionError("Failed to create deal");
@@ -63,18 +98,19 @@ export const updateDealAction = workspaceActionClient
     const { id, ...rest } = parsedInput;
 
     const [old] = await ctx.db
-      .select({ stage: deals.stage })
+      .select({ stage: deals.stage, ownerId: deals.ownerId })
       .from(deals)
-      .where(
-        and(eq(deals.id, id), eq(deals.workspaceId, ctx.workspaceId)),
-      )
+      .where(and(eq(deals.id, id), eq(deals.workspaceId, ctx.workspaceId)))
       .limit(1);
 
     if (!old) throw new ActionError("Deal not found");
 
+    const values = toRow(rest);
+    await assertOwnerIsMember(ctx.db, ctx.workspaceId, values.ownerId);
+
     const [row] = await ctx.db
       .update(deals)
-      .set(toRow(rest))
+      .set(values)
       .where(
         and(
           eq(deals.id, id),
@@ -85,6 +121,21 @@ export const updateDealAction = workspaceActionClient
       .returning({ id: deals.id });
 
     if (!row) throw new ActionError("Deal not found");
+
+    if (old.ownerId !== values.ownerId) {
+      await logActivity(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        actorId: ctx.userId,
+        verb: "assigned",
+        objectType: "deal",
+        objectId: row.id,
+        metadata: {
+          title: rest.title,
+          from: old.ownerId,
+          to: values.ownerId,
+        },
+      });
+    }
 
     if (old.stage !== rest.stage) {
       await logActivity(ctx.db, {
@@ -193,7 +244,8 @@ export const updateDealStageAction = workspaceActionClient
       return parsedInput.stage !== "won" && parsedInput.stage !== "lost";
     });
     if (parsedInput.stage === "won") await fireTrigger("deal_won", triggerCtx);
-    if (parsedInput.stage === "lost") await fireTrigger("deal_lost", triggerCtx);
+    if (parsedInput.stage === "lost")
+      await fireTrigger("deal_lost", triggerCtx);
 
     revalidatePath("/deals");
     revalidatePath(`/deals/${parsedInput.id}`);

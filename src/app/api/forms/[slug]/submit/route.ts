@@ -9,6 +9,7 @@ import {
   deals,
   leadForms,
   leadSubmissions,
+  tasks,
 } from "@/lib/db/schema";
 import { logActivity } from "@/lib/activity";
 
@@ -16,6 +17,15 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_FIELD_LEN = 2000;
+
+// Tomorrow as a yyyy-mm-dd date, in local time. Going through
+// toISOString() would shift the date back a day for anything submitted
+// after 22:00 CET, which would make the follow-up task due "today".
+function tomorrowIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function sanitise(v: unknown): string {
   if (typeof v !== "string") return "";
@@ -112,9 +122,31 @@ export async function POST(
           ? payload.country.toUpperCase().slice(0, 2)
           : null,
         city: payload.city || null,
+        // Everyone arriving through a form starts as an untouched lead,
+        // so they show up on /leads instead of vanishing into Contacts.
+        leadStatus: "new",
+        leadSource: payload.source || form.name,
+        leadFormId: form.id,
+        leadStatusChangedAt: new Date(),
       })
       .returning({ id: contacts.id });
     contactId = createdContact?.id ?? null;
+
+    // Give the lead a follow-up task due tomorrow — a lead nobody calls
+    // is the whole reason leads go cold.
+    if (contactId) {
+      const fullName = [firstName, payload.last_name]
+        .filter(Boolean)
+        .join(" ");
+      const due = tomorrowIso();
+      await db.insert(tasks).values({
+        workspaceId: form.workspaceId,
+        title: `Follow up lead — ${fullName}`,
+        description: payload.message || null,
+        dueDate: due,
+        contactId,
+      });
+    }
 
     if (form.createDeal && contactId) {
       const dealTitle =

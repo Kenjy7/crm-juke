@@ -46,7 +46,7 @@ export function InsertTemplateButton({
         {templates.map((t) => (
           <DropdownMenuItem
             key={t.id}
-            onSelect={() =>
+            onClick={() =>
               onInsert({
                 description: t.description,
                 quantity: String(Number(t.defaultQuantity)),

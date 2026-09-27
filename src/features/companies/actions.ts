@@ -24,6 +24,8 @@ function toRow(input: CompanyFormValues) {
   return {
     name: input.name.trim(),
     website: orNull(input.website),
+    email: orNull(input.email),
+    phone: orNull(input.phone),
     industry: orNull(input.industry),
     vatNumber: orNull(input.vatNumber),
     country: normalizeCountry(input.country),
@@ -178,9 +180,8 @@ export const bulkSoftDeleteCompaniesAction = workspaceActionClient
 export const enrichCompanyAction = workspaceActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
-    const { enrichOrganization, isApolloConfigured } = await import(
-      "@/lib/apollo"
-    );
+    const { enrichOrganization, isApolloConfigured } =
+      await import("@/lib/apollo");
 
     if (!isApolloConfigured()) {
       throw new ActionError(
@@ -222,14 +223,22 @@ export const enrichCompanyAction = workspaceActionClient
       }
     };
 
-    fill("website", existing.website, result.websiteUrl ?? `https://${result.domain}`);
+    fill(
+      "website",
+      existing.website,
+      result.websiteUrl ?? `https://${result.domain}`,
+    );
     fill("industry", existing.industry, result.industry);
     fill("phone", existing.phone, result.phone);
     fill("linkedinUrl", existing.linkedinUrl, result.linkedinUrl);
     fill("employees", existing.employees, result.employees);
     fill("foundedYear", existing.foundedYear, result.foundedYear);
     fill("city", existing.city, result.city);
-    fill("country", existing.country, result.country?.slice(0, 2)?.toUpperCase());
+    fill(
+      "country",
+      existing.country,
+      result.country?.slice(0, 2)?.toUpperCase(),
+    );
     fill("notes", existing.notes, result.description);
 
     await ctx.db

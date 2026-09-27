@@ -48,7 +48,7 @@ export function InvoiceStatusMenu({
           <DropdownMenuItem
             key={s}
             disabled={s === current}
-            onSelect={() => execute({ id, status: s })}
+            onClick={() => execute({ id, status: s })}
           >
             {INVOICE_STATUS_LABELS[s]}
             {s === current && (

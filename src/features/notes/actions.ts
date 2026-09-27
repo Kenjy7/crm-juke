@@ -8,8 +8,31 @@ import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import {
   createNoteSchema,
   idSchema,
+  KINDS_WITH_DIRECTION,
+  KINDS_WITH_DURATION,
+  type NoteKind,
   updateNoteSchema,
 } from "./schemas";
+
+// Direction and duration only apply to some kinds — drop whatever the form
+// left behind when the user switched kind mid-edit.
+function interactionFields(input: {
+  kind: NoteKind;
+  direction?: "inbound" | "outbound" | null;
+  occurredAt?: Date;
+  durationMinutes?: number | null;
+}) {
+  return {
+    kind: input.kind,
+    direction: KINDS_WITH_DIRECTION.includes(input.kind)
+      ? (input.direction ?? null)
+      : null,
+    occurredAt: input.occurredAt ?? new Date(),
+    durationMinutes: KINDS_WITH_DURATION.includes(input.kind)
+      ? (input.durationMinutes ?? null)
+      : null,
+  };
+}
 
 const pathFor = (relatedType: string, relatedId: string) => {
   switch (relatedType) {
@@ -28,8 +51,10 @@ export const createNoteAction = workspaceActionClient
   .inputSchema(createNoteSchema)
   .action(async ({ parsedInput, ctx }) => {
     const relations = {
-      contactId: parsedInput.relatedType === "contact" ? parsedInput.relatedId : null,
-      companyId: parsedInput.relatedType === "company" ? parsedInput.relatedId : null,
+      contactId:
+        parsedInput.relatedType === "contact" ? parsedInput.relatedId : null,
+      companyId:
+        parsedInput.relatedType === "company" ? parsedInput.relatedId : null,
       dealId: parsedInput.relatedType === "deal" ? parsedInput.relatedId : null,
     };
 
@@ -39,6 +64,7 @@ export const createNoteAction = workspaceActionClient
         workspaceId: ctx.workspaceId,
         createdById: ctx.userId,
         content: parsedInput.content.trim(),
+        ...interactionFields(parsedInput),
         ...relations,
       })
       .returning({ id: notes.id });
@@ -51,7 +77,7 @@ export const createNoteAction = workspaceActionClient
       verb: "note_added",
       objectType: parsedInput.relatedType,
       objectId: parsedInput.relatedId,
-      metadata: { noteId: row.id },
+      metadata: { noteId: row.id, kind: parsedInput.kind },
     });
 
     revalidatePath(pathFor(parsedInput.relatedType, parsedInput.relatedId));
@@ -63,7 +89,10 @@ export const updateNoteAction = workspaceActionClient
   .action(async ({ parsedInput, ctx }) => {
     const [row] = await ctx.db
       .update(notes)
-      .set({ content: parsedInput.content.trim() })
+      .set({
+        content: parsedInput.content.trim(),
+        ...interactionFields(parsedInput),
+      })
       .where(
         and(
           eq(notes.id, parsedInput.id),
@@ -79,10 +108,8 @@ export const updateNoteAction = workspaceActionClient
 
     if (!row) throw new ActionError("Note not found");
 
-    if (row.contactId)
-      revalidatePath(`/contacts/${row.contactId}`);
-    if (row.companyId)
-      revalidatePath(`/companies/${row.companyId}`);
+    if (row.contactId) revalidatePath(`/contacts/${row.contactId}`);
+    if (row.companyId) revalidatePath(`/companies/${row.companyId}`);
     if (row.dealId) revalidatePath(`/deals/${row.dealId}`);
 
     return { id: row.id };
@@ -108,10 +135,8 @@ export const deleteNoteAction = workspaceActionClient
 
     if (!row) throw new ActionError("Note not found");
 
-    if (row.contactId)
-      revalidatePath(`/contacts/${row.contactId}`);
-    if (row.companyId)
-      revalidatePath(`/companies/${row.companyId}`);
+    if (row.contactId) revalidatePath(`/contacts/${row.contactId}`);
+    if (row.companyId) revalidatePath(`/companies/${row.companyId}`);
     if (row.dealId) revalidatePath(`/deals/${row.dealId}`);
 
     return { id: row.id };

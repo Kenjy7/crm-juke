@@ -6,7 +6,52 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
-const Select = SelectPrimitive.Root
+// Base UI only knows an item's label once the popup has been mounted, so a
+// closed select falls back to printing the raw value ("draft", "monthly").
+// Passing `items` to the root fixes that, but making every call site build
+// that map by hand is busywork — and easy to forget on the next select.
+// Instead we walk the JSX children once and collect {value: label} from any
+// <SelectItem> whose label is plain text. Items with richer labels (an icon,
+// a coloured dot) are skipped and keep Base UI's own behaviour.
+function collectItemLabels(
+  children: React.ReactNode,
+  into: Record<string, React.ReactNode> = {},
+): Record<string, React.ReactNode> {
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return
+
+    const props = child.props as {
+      value?: unknown
+      children?: React.ReactNode
+    }
+
+    if (child.type === SelectItem && typeof props.value === "string") {
+      if (typeof props.children === "string") into[props.value] = props.children
+      return
+    }
+
+    if (props.children) collectItemLabels(props.children, into)
+  })
+  return into
+}
+
+function Select<Value, Multiple extends boolean | undefined = false>({
+  children,
+  items,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) {
+  const derived = React.useMemo(() => {
+    if (items !== undefined) return items
+    const labels = collectItemLabels(children)
+    return Object.keys(labels).length > 0 ? labels : undefined
+  }, [items, children])
+
+  return (
+    <SelectPrimitive.Root items={derived} {...props}>
+      {children}
+    </SelectPrimitive.Root>
+  )
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (

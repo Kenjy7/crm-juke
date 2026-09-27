@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { CompanyOption } from "@/features/companies/components/company-combobox";
 import type { ContactSelectOption } from "@/features/contacts/queries";
+import type { MemberSelectOption } from "@/features/members/queries";
 import { softDeleteDealAction } from "@/features/deals/actions";
 import { DealFormDialog } from "@/features/deals/components/deal-form-dialog";
 import type { Deal } from "@/lib/db/schema";
@@ -22,10 +23,12 @@ export function DealRowActions({
   deal,
   companies,
   contacts,
+  members = [],
 }: {
   deal: Deal;
   companies: CompanyOption[];
   contacts: ContactSelectOption[];
+  members?: MemberSelectOption[];
 }) {
   const [editOpen, setEditOpen] = useState(false);
 
@@ -50,7 +53,7 @@ export function DealRowActions({
           }
         />
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setEditOpen(true)}>
+          <DropdownMenuItem onClick={() => setEditOpen(true)}>
             <Pencil className="size-4" />
             Edit
           </DropdownMenuItem>
@@ -58,7 +61,7 @@ export function DealRowActions({
           <DropdownMenuItem
             variant="destructive"
             disabled={del.isExecuting}
-            onSelect={() => del.execute({ id: deal.id })}
+            onClick={() => del.execute({ id: deal.id })}
           >
             <Trash2 className="size-4" />
             Delete
@@ -71,6 +74,7 @@ export function DealRowActions({
         deal={deal}
         companies={companies}
         contacts={contacts}
+        members={members}
         open={editOpen}
         onOpenChange={setEditOpen}
       />

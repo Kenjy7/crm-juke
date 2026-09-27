@@ -21,6 +21,7 @@ function toRow(input: ContactFormValues) {
     email: orNull(input.email),
     phone: orNull(input.phone),
     role: orNull(input.role),
+    linkedinUrl: orNull(input.linkedinUrl),
     companyId: orNull(input.companyId),
     country: normalizeCountry(input.country),
     city: orNull(input.city),
@@ -32,7 +33,10 @@ function toRow(input: ContactFormValues) {
 }
 
 const fullName = (input: ContactFormValues) =>
-  [input.firstName, input.lastName].filter((s) => s && s.trim()).join(" ").trim();
+  [input.firstName, input.lastName]
+    .filter((s) => s && s.trim())
+    .join(" ")
+    .trim();
 
 export const createContactAction = workspaceActionClient
   .inputSchema(contactFormSchema)
@@ -218,7 +222,11 @@ export const enrichContactAction = workspaceActionClient
     fill("title", existing.title, result.title);
     fill("linkedinUrl", existing.linkedinUrl, result.linkedinUrl);
     fill("city", existing.city, result.city);
-    fill("country", existing.country, result.country?.slice(0, 2)?.toUpperCase());
+    fill(
+      "country",
+      existing.country,
+      result.country?.slice(0, 2)?.toUpperCase(),
+    );
 
     await ctx.db
       .update(contacts)
