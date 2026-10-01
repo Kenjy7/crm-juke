@@ -3,12 +3,21 @@
 import crypto from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { workspaceInvites, workspaceMembers, workspaces } from "@/lib/db/schema";
+import { db } from "@/lib/db";
+import {
+  apiKeys,
+  externalCalendars,
+  mailAccounts,
+  workspaceInvites,
+  workspaceMembers,
+  workspaces,
+} from "@/lib/db/schema";
 import {
   ActionError,
   authActionClient,
   workspaceActionClient,
 } from "@/lib/safe-action";
+import { setActiveWorkspaceCookie } from "@/lib/active-workspace";
 import { sendInviteEmail } from "./invite-email";
 import {
   acceptInviteSchema,
@@ -148,7 +157,28 @@ export const removeMemberAction = workspaceActionClient
     // Members can remove themselves; admins can remove others. The DB
     // trigger enforces "can't remove the last owner".
     const isSelf = parsedInput.userId === ctx.userId;
-    if (!isSelf) ensureCanManage(ctx.role);
+    if (!isSelf) {
+      ensureCanManage(ctx.role);
+      // Admins manage members and viewers; only owners can remove owners
+      // and admins.
+      const [target] = await ctx.db
+        .select({ role: workspaceMembers.role })
+        .from(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, ctx.workspaceId),
+            eq(workspaceMembers.userId, parsedInput.userId),
+          ),
+        )
+        .limit(1);
+      if (!target) throw new ActionError("Member not found");
+      if (
+        ctx.role !== "owner" &&
+        (target.role === "owner" || target.role === "admin")
+      ) {
+        throw new ActionError("Only owners can remove owners and admins");
+      }
+    }
 
     try {
       await ctx.db
@@ -169,6 +199,36 @@ export const removeMemberAction = workspaceActionClient
       }
       throw e;
     }
+
+    // Cut off everything that kept acting on the member's behalf. These
+    // rows are private to the member under RLS, so use the service role,
+    // strictly scoped to this workspace + user.
+    await db
+      .delete(mailAccounts)
+      .where(
+        and(
+          eq(mailAccounts.workspaceId, ctx.workspaceId),
+          eq(mailAccounts.userId, parsedInput.userId),
+        ),
+      );
+    await db
+      .delete(externalCalendars)
+      .where(
+        and(
+          eq(externalCalendars.workspaceId, ctx.workspaceId),
+          eq(externalCalendars.userId, parsedInput.userId),
+        ),
+      );
+    await db
+      .update(apiKeys)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(apiKeys.workspaceId, ctx.workspaceId),
+          eq(apiKeys.createdById, parsedInput.userId),
+          sql`${apiKeys.revokedAt} is null`,
+        ),
+      );
 
     revalidatePath("/settings/members");
     return { ok: true, leftWorkspace: isSelf };
@@ -212,19 +272,36 @@ export const updateMemberRoleAction = workspaceActionClient
 export const acceptInviteAction = authActionClient
   .inputSchema(acceptInviteSchema)
   .action(async ({ parsedInput, ctx }): Promise<{ workspaceId: string }> => {
-    const { db, withRLS } = await import("@/lib/db");
-    void db;
+    const { withRLS } = await import("@/lib/db");
 
-    const result = await withRLS(ctx.userId, (tx) =>
-      tx.execute<{ accept_workspace_invite: string }>(
-        sql`SELECT public.accept_workspace_invite(${parsedInput.token}) as accept_workspace_invite`,
-      ),
-    );
+    // Unscoped: the user isn't in the target workspace yet.
+    let result;
+    try {
+      result = await withRLS(
+        ctx.userId,
+        (tx) =>
+          tx.execute<{ accept_workspace_invite: string }>(
+            sql`SELECT public.accept_workspace_invite(${parsedInput.token}) as accept_workspace_invite`,
+          ),
+        null,
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? `${e.message} ${String(e.cause ?? "")}` : "";
+      if (msg.includes("different email")) {
+        throw new ActionError(
+          "This invite was sent to a different email address. Sign in with that address to accept it.",
+        );
+      }
+      throw new ActionError("Invite is invalid, expired, or already accepted");
+    }
 
     const workspaceId = result[0]?.accept_workspace_invite;
     if (!workspaceId) {
       throw new ActionError("Invite is invalid, expired, or already accepted");
     }
+
+    // Land in the workspace they just joined.
+    await setActiveWorkspaceCookie(workspaceId);
 
     revalidatePath("/", "layout");
     return { workspaceId };

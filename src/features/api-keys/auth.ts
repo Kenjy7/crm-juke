@@ -2,7 +2,8 @@ import "server-only";
 import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { apiKeys } from "@/lib/db/schema";
+import { apiKeys, workspaceMembers } from "@/lib/db/schema";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export type ApiKeyContext = {
   workspaceId: string;
@@ -39,14 +40,31 @@ export async function authenticateApiKey(
       id: apiKeys.id,
       workspaceId: apiKeys.workspaceId,
       scope: apiKeys.scope,
+      memberRole: workspaceMembers.role,
     })
     .from(apiKeys)
+    // A key dies with its creator's membership: removed members must not
+    // keep API access. Viewers' keys can't write either.
+    .innerJoin(
+      workspaceMembers,
+      and(
+        eq(workspaceMembers.workspaceId, apiKeys.workspaceId),
+        eq(workspaceMembers.userId, apiKeys.createdById),
+      ),
+    )
     .where(
       and(eq(apiKeys.keyHash, hashKey(token)), isNull(apiKeys.revokedAt)),
     )
     .limit(1);
 
   if (!row) return null;
+
+  const rl = await checkRateLimit({
+    key: `api:key:${row.id}`,
+    limit: 600,
+    windowMinutes: 1,
+  });
+  if (!rl.ok) return null;
 
   void db
     .update(apiKeys)
@@ -57,7 +75,7 @@ export async function authenticateApiKey(
   return {
     workspaceId: row.workspaceId,
     keyId: row.id,
-    scope: row.scope,
+    scope: row.memberRole === "viewer" ? "read" : row.scope,
   };
 }
 

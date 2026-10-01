@@ -67,7 +67,7 @@ export function RecordSummaryPanel({
           <p className="text-muted-foreground">
             AI is not configured. Add{" "}
             <code className="bg-muted rounded px-1 py-0.5 text-xs">
-              ANTHROPIC_API_KEY
+              OPENAI_API_KEY
             </code>{" "}
             to your{" "}
             <code className="bg-muted rounded px-1 py-0.5 text-xs">

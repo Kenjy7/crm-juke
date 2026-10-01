@@ -7,6 +7,7 @@ import { companies, contacts, prospects, prospectSearches } from "@/lib/db/schem
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { runProspectSearch } from "./run";
 import {
+  dismissSchema,
   idSchema,
   idsSchema,
   PROSPECT_ROW_SOURCE_LABELS,
@@ -149,7 +150,12 @@ export const addProspectsAsLeadsAction = workspaceActionClient
 
       await ctx.db
         .update(prospects)
-        .set({ status: "added", companyId: company.id, contactId: lead.id })
+        .set({
+          status: "added",
+          companyId: company.id,
+          contactId: lead.id,
+          reviewedAt: new Date(),
+        })
         .where(eq(prospects.id, p.id));
 
       await logActivity(ctx.db, {
@@ -170,11 +176,16 @@ export const addProspectsAsLeadsAction = workspaceActionClient
   });
 
 export const dismissProspectsAction = workspaceActionClient
-  .inputSchema(idsSchema)
+  .inputSchema(dismissSchema)
   .action(async ({ parsedInput, ctx }) => {
     const rows = await ctx.db
       .update(prospects)
-      .set({ status: "dismissed" })
+      .set({
+        status: "dismissed",
+        dismissReason: parsedInput.reason,
+        dismissNote: parsedInput.note || null,
+        reviewedAt: new Date(),
+      })
       .where(
         and(
           inArray(prospects.id, parsedInput.ids),
@@ -185,4 +196,23 @@ export const dismissProspectsAction = workspaceActionClient
       .returning({ id: prospects.id });
     revalidatePath("/leads/prospects");
     return { dismissed: rows.length };
+  });
+
+/** Undo a dismissal: back to the review list, and out of the history the finder learns from. */
+export const restoreProspectsAction = workspaceActionClient
+  .inputSchema(idsSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const rows = await ctx.db
+      .update(prospects)
+      .set({ status: "new", dismissReason: null, dismissNote: null, reviewedAt: null })
+      .where(
+        and(
+          inArray(prospects.id, parsedInput.ids),
+          eq(prospects.workspaceId, ctx.workspaceId),
+          eq(prospects.status, "dismissed"),
+        ),
+      )
+      .returning({ id: prospects.id });
+    revalidatePath("/leads/prospects");
+    return { restored: rows.length };
   });

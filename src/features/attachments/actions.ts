@@ -43,6 +43,14 @@ export const signAttachmentDownloadAction = workspaceActionClient
       .limit(1);
 
     if (!row) throw new ActionError("Attachment not found");
+    // The service role signs/deletes whatever path is stored; never step
+    // outside this workspace's folder.
+    if (
+      !row.storagePath.startsWith(`${ctx.workspaceId}/`) ||
+      row.storagePath.includes("..")
+    ) {
+      throw new ActionError("Attachment not found");
+    }
 
     const supabase = getAdminSupabase();
     const { data, error } = await supabase.storage
@@ -50,7 +58,7 @@ export const signAttachmentDownloadAction = workspaceActionClient
       .createSignedUrl(row.storagePath, 60, { download: row.fileName });
 
     if (error || !data?.signedUrl) {
-      throw new ActionError(error?.message ?? "Failed to sign URL");
+      throw new ActionError("Failed to create download link");
     }
 
     return { url: data.signedUrl, fileName: row.fileName };
@@ -71,6 +79,14 @@ export const deleteAttachmentAction = workspaceActionClient
       .limit(1);
 
     if (!row) throw new ActionError("Attachment not found");
+    // The service role signs/deletes whatever path is stored; never step
+    // outside this workspace's folder.
+    if (
+      !row.storagePath.startsWith(`${ctx.workspaceId}/`) ||
+      row.storagePath.includes("..")
+    ) {
+      throw new ActionError("Attachment not found");
+    }
 
     if (isStorageConfigured()) {
       const supabase = getAdminSupabase();

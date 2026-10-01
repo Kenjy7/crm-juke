@@ -1,5 +1,11 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { env } from "@/env";
 
 // AES-256-GCM for secrets we must store but never show (OAuth tokens).
@@ -33,4 +39,16 @@ export function decryptSecret(payload: string): string {
   return Buffer.concat([decipher.update(data), decipher.final()]).toString(
     "utf8",
   );
+}
+
+/** Constant-time string comparison for shared secrets and bearer tokens. */
+export function secretsEqual(
+  provided: string | null | undefined,
+  expected: string,
+): boolean {
+  if (!provided) return false;
+  // Hash first so both buffers have equal length regardless of input.
+  const a = createHash("sha256").update(provided).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
 }

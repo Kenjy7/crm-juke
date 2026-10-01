@@ -1,8 +1,13 @@
 import "server-only";
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { companies, contacts, leadForms } from "@/lib/db/schema";
+import {
+  companies,
+  contacts,
+  leadForms,
+  leadSubmissions,
+} from "@/lib/db/schema";
 import type { LeadStatus } from "./schemas";
 
 /**
@@ -14,13 +19,13 @@ export async function listLeads(
   opts: { status?: LeadStatus; source?: string; formId?: string } = {},
 ) {
   const user = await requireUser();
-  return withRLS(user.id, (tx) => {
+  return withRLS(user.id, async (tx) => {
     const filters = [isNull(contacts.deletedAt), isNotNull(contacts.leadStatus)];
     if (opts.status) filters.push(eq(contacts.leadStatus, opts.status));
     if (opts.source) filters.push(eq(contacts.leadSource, opts.source));
     if (opts.formId) filters.push(eq(contacts.leadFormId, opts.formId));
 
-    return tx
+    const rows = await tx
       .select({
         contact: contacts,
         companyName: companies.name,
@@ -31,6 +36,37 @@ export async function listLeads(
       .leftJoin(leadForms, eq(leadForms.id, contacts.leadFormId))
       .where(and(...filters))
       .orderBy(desc(contacts.createdAt));
+
+    // What the lead actually filled in (the message especially) only lives
+    // on the submission, so attach the latest one to each row.
+    const ids = rows.map((r) => r.contact.id);
+    const submissions = ids.length
+      ? await tx
+          .select({
+            contactId: leadSubmissions.contactId,
+            payload: leadSubmissions.payload,
+          })
+          .from(leadSubmissions)
+          .where(
+            and(
+              inArray(leadSubmissions.contactId, ids),
+              eq(leadSubmissions.status, "processed"),
+            ),
+          )
+          .orderBy(desc(leadSubmissions.createdAt))
+      : [];
+
+    const byContact = new Map<string, Record<string, string>>();
+    for (const s of submissions) {
+      if (s.contactId && !byContact.has(s.contactId)) {
+        byContact.set(s.contactId, s.payload);
+      }
+    }
+
+    return rows.map((r) => ({
+      ...r,
+      submission: byContact.get(r.contact.id) ?? null,
+    }));
   });
 }
 

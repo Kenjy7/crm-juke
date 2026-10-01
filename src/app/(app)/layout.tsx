@@ -13,6 +13,7 @@ import {
   getUnreadNotificationCount,
   listNotifications,
 } from "@/features/notifications/queries";
+import { listMemberships } from "@/lib/active-workspace";
 import { requireWorkspace } from "@/lib/auth";
 
 export default async function AppLayout({
@@ -20,8 +21,9 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { workspaceName, user } = await requireWorkspace();
-  const [commandIndex, recentNotifications, unreadCount] = await Promise.all([
+  const { workspaceId, user } = await requireWorkspace();
+  const [memberships, commandIndex, recentNotifications, unreadCount] = await Promise.all([
+    listMemberships(user.id),
     loadCommandIndex(),
     listNotifications({ limit: 10 }),
     getUnreadNotificationCount(),
@@ -31,7 +33,8 @@ export default async function AppLayout({
     <SidebarProvider>
       <MailAutoSync />
       <AppSidebar
-        workspaceName={workspaceName}
+        activeWorkspaceId={workspaceId}
+        workspaces={memberships}
         userEmail={user.email ?? ""}
       />
       <SidebarInset>

@@ -1,9 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { env } from "@/env";
+import { secretsEqual } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import { emailMessages, workspaceMembers, workspaces } from "@/lib/db/schema";
 import { matchContactByEmail } from "@/features/email/match";
+import { verifyInboundTag } from "@/features/email/inbound-tag";
 import { normaliseInbound } from "@/features/email/normalize";
 
 export const runtime = "nodejs";
@@ -16,10 +18,11 @@ export const dynamic = "force-dynamic";
 // Authorization: Bearer header. Email providers vary in what they sign,
 // so we keep this simple and shared-secret based.
 //
-// Workspace routing: the receiver address local-part may be tagged
-// (foo+ws_<id>@example.com). If absent, we fall back to the workspace
-// whose issuerEmail matches the recipient — useful for single-tenant
-// deployments.
+// Workspace routing: the receiver address local-part carries a signed tag
+// (foo+ws_<id>_<sig>@example.com, see inbound-tag.ts). Without a valid
+// tag we fall back to the workspace whose issuerEmail matches the
+// recipient — but only when exactly one workspace claims that address,
+// because issuerEmail is not verified and any workspace can set it.
 export async function POST(req: Request) {
   if (!env.EMAIL_INBOUND_SECRET) {
     return NextResponse.json(
@@ -33,8 +36,8 @@ export async function POST(req: Request) {
   const authHeader = req.headers.get("authorization");
   const headerSecret = authHeader?.replace(/^Bearer\s+/i, "") ?? null;
   if (
-    querySecret !== env.EMAIL_INBOUND_SECRET &&
-    headerSecret !== env.EMAIL_INBOUND_SECRET
+    !secretsEqual(querySecret, env.EMAIL_INBOUND_SECRET) &&
+    !secretsEqual(headerSecret, env.EMAIL_INBOUND_SECRET)
   ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -53,26 +56,25 @@ export async function POST(req: Request) {
   }
 
   // Resolve workspace.
-  let workspaceId: string | null = null;
-  if (email.workspaceTag?.startsWith("ws_")) {
-    workspaceId = email.workspaceTag.slice(3);
-  }
+  let workspaceId: string | null = email.workspaceTag
+    ? verifyInboundTag(email.workspaceTag)
+    : null;
   if (!workspaceId) {
     for (const candidate of email.to.map((t) => t.email.toLowerCase())) {
-      const [ws] = await db
+      const matches = await db
         .select({ id: workspaces.id })
         .from(workspaces)
-        .where(eq(workspaces.issuerEmail, candidate))
-        .limit(1);
-      if (ws) {
-        workspaceId = ws.id;
+        .where(sql`lower(${workspaces.issuerEmail}) = ${candidate}`)
+        .limit(2);
+      if (matches.length === 1) {
+        workspaceId = matches[0]!.id;
         break;
       }
     }
   }
   if (!workspaceId) {
     return NextResponse.json(
-      { error: "Could not route to a workspace", to: email.to },
+      { error: "Could not route to a workspace" },
       { status: 422 },
     );
   }
@@ -96,7 +98,12 @@ export async function POST(req: Request) {
     const [dup] = await db
       .select({ id: emailMessages.id })
       .from(emailMessages)
-      .where(eq(emailMessages.messageId, email.messageId))
+      .where(
+        and(
+          eq(emailMessages.workspaceId, workspaceId),
+          eq(emailMessages.messageId, email.messageId),
+        ),
+      )
       .limit(1);
     if (dup) {
       return NextResponse.json({ ok: true, id: dup.id, deduped: true });

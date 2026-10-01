@@ -14,7 +14,10 @@ export async function GET(req: Request) {
   }
 
   const url = new URL(req.url);
-  const limit = Math.min(Number(url.searchParams.get("limit") ?? "50"), 200);
+  const requested = Number.parseInt(url.searchParams.get("limit") ?? "50", 10);
+  const limit = Number.isFinite(requested)
+    ? Math.min(Math.max(requested, 1), 200)
+    : 50;
 
   const rows = await db
     .select()

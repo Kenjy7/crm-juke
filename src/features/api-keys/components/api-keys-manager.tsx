@@ -40,7 +40,11 @@ import {
 } from "@/features/api-keys/actions";
 import type { ApiKey } from "@/lib/db/schema";
 
-export function ApiKeysManager({ keys }: { keys: ApiKey[] }) {
+export function ApiKeysManager({
+  keys,
+}: {
+  keys: Omit<ApiKey, "keyHash">[];
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [scope, setScope] = useState<"read" | "write">("read");

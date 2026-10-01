@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { db, withRLS } from "@/lib/db";
 import {
@@ -142,7 +142,12 @@ export async function getInvoiceByPublicToken(token: string) {
       ? db
           .select()
           .from(companies)
-          .where(eq(companies.id, invoice.companyId))
+          .where(
+            and(
+              eq(companies.id, invoice.companyId),
+              eq(companies.workspaceId, invoice.workspaceId),
+            ),
+          )
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
@@ -150,7 +155,12 @@ export async function getInvoiceByPublicToken(token: string) {
       ? db
           .select()
           .from(contacts)
-          .where(eq(contacts.id, invoice.contactId))
+          .where(
+            and(
+              eq(contacts.id, invoice.contactId),
+              eq(contacts.workspaceId, invoice.workspaceId),
+            ),
+          )
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
@@ -164,7 +174,12 @@ export async function getInvoiceByPublicToken(token: string) {
       ? db
           .select({ id: quotes.id, number: quotes.number })
           .from(quotes)
-          .where(eq(quotes.id, invoice.quoteId))
+          .where(
+            and(
+              eq(quotes.id, invoice.quoteId),
+              eq(quotes.workspaceId, invoice.workspaceId),
+            ),
+          )
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
@@ -203,6 +218,8 @@ export async function getCompanyPortal(token: string) {
           eq(quotes.companyId, company.id),
           eq(quotes.workspaceId, company.workspaceId),
           isNull(quotes.deletedAt),
+          // Drafts are internal until they're sent.
+          ne(quotes.status, "draft"),
         ),
       )
       .orderBy(desc(quotes.issueDate)),
@@ -214,6 +231,8 @@ export async function getCompanyPortal(token: string) {
           eq(invoices.companyId, company.id),
           eq(invoices.workspaceId, company.workspaceId),
           isNull(invoices.deletedAt),
+          // Drafts are internal until they're sent.
+          ne(invoices.status, "draft"),
         ),
       )
       .orderBy(desc(invoices.issueDate)),

@@ -64,6 +64,12 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (session.role === "viewer") {
+    return NextResponse.json(
+      { error: "Your role is read-only" },
+      { status: 403 },
+    );
+  }
 
   const form = await req.formData().catch(() => null);
   if (!form) {
@@ -126,7 +132,8 @@ export async function POST(req: Request) {
     });
 
   if (upload.error) {
-    return NextResponse.json({ error: upload.error.message }, { status: 500 });
+    console.error("[attachments upload]", upload.error);
+    return NextResponse.json({ error: "Upload failed" }, { status: 500 });
   }
 
   const [row] = await db

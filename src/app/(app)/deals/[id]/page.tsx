@@ -28,6 +28,7 @@ import { EntityTags } from "@/features/tags/components/entity-tags";
 import { InvoiceFromHoursButton } from "@/features/time/components/invoice-from-hours-button";
 import { getDealTimeSummary } from "@/features/time/queries";
 import { isAiConfigured } from "@/lib/ai/client";
+import { isOpenAiConfigured } from "@/lib/ai/openai";
 import { formatCents, formatDateString } from "@/lib/format";
 
 export default async function DealDetailPage({
@@ -238,7 +239,7 @@ export default async function DealDetailPage({
               <RecordSummaryPanel
                 type="deal"
                 id={deal.id}
-                configured={isAiConfigured()}
+                configured={isOpenAiConfigured()}
               />
             </div>
           </div>

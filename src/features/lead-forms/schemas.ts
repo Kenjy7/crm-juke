@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeHttpUrl } from "@/lib/safe-url";
 
 export const LEAD_FORM_FIELDS = [
   "first_name",
@@ -48,7 +49,11 @@ export const leadFormSchema = z.object({
     .refine((v) => slugRegex.test(v), "Lowercase, digits, hyphens only"),
   description: z.string().trim().max(500),
   successMessage: z.string().trim().min(1).max(500),
-  redirectUrl: z.string().trim().max(500),
+  redirectUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => v === "" || safeHttpUrl(v) !== null, "Must be an http(s) URL"),
   fields: z.array(fieldEntrySchema).min(1, "Add at least one field"),
   createDeal: z.boolean(),
   enabled: z.boolean(),

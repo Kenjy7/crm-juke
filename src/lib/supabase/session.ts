@@ -8,6 +8,7 @@ import { env } from "@/env";
 //   Netlify scheduled functions) cannot present user cookies; they auth via signed bodies
 //   or bearer tokens enforced by the route handlers themselves.
 // - /q — public share links for quote acceptance / PDF.
+// - /f, /api/forms — hosted/embedded lead forms.
 // - /api/m, /u — campaign tracking pixels, click redirects and the
 //   unsubscribe page: links opened from someone's mailbox.
 const PUBLIC_PATH_PREFIXES = [
@@ -20,6 +21,7 @@ const PUBLIC_PATH_PREFIXES = [
   "/api/webhooks",
   "/api/cron",
   "/api/forms",
+  "/f/",
   "/api/v1",
   "/api/m/",
   "/u/",

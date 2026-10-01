@@ -1,5 +1,14 @@
 import "server-only";
-import { and, asc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  lte,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   companies,
@@ -11,6 +20,7 @@ import {
   sequenceEnrollments,
   sequenceSteps,
   sequences,
+  workspaceMembers,
   type Sequence,
 } from "@/lib/db/schema";
 import { getAccessToken, sendViaGraph } from "@/features/mail-accounts/microsoft";
@@ -231,25 +241,33 @@ async function sendDueSteps(
 
   if (due.length === 0) return 0;
 
-  const [account] = await db
-    .select()
-    .from(mailAccounts)
-    .where(
-      and(
-        eq(mailAccounts.workspaceId, sequence.workspaceId),
-        // Fall back to whichever mailbox the workspace has when the
-        // sequence predates a sender being recorded.
-        sequence.senderUserId
-          ? eq(mailAccounts.userId, sequence.senderUserId)
-          : undefined,
-      ),
-    )
-    .limit(1);
+  // Only ever send from the sender's own mailbox, and only while they are
+  // still a member of this workspace. No fallback to someone else's inbox.
+  const [account] = sequence.senderUserId
+    ? await db
+        .select(getTableColumns(mailAccounts))
+        .from(mailAccounts)
+        .innerJoin(
+          workspaceMembers,
+          and(
+            eq(workspaceMembers.workspaceId, mailAccounts.workspaceId),
+            eq(workspaceMembers.userId, mailAccounts.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(mailAccounts.workspaceId, sequence.workspaceId),
+            eq(mailAccounts.userId, sequence.senderUserId),
+          ),
+        )
+        .limit(1)
+    : [];
 
   if (!account) {
     result.errors.push({
       sequenceId: sequence.id,
-      message: "No connected mailbox — reconnect in Settings → Email.",
+      message:
+        "The sender's mailbox isn't connected (or they left the workspace) — the sender must reconnect in Settings → Email.",
     });
     return 0;
   }

@@ -1,5 +1,6 @@
 import "server-only";
 import { async as ical, type CalendarComponent } from "node-ical";
+import { safeFetch, UnsafeUrlError } from "@/lib/ssrf";
 
 const FETCH_TIMEOUT_MS = 8_000;
 
@@ -131,19 +132,17 @@ export async function fetchAndParseIcs(
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    const res = await fetch(trimmed, {
-      signal: controller.signal,
-      headers: { Accept: "text/calendar" },
-      cache: "no-store",
-    }).finally(() => clearTimeout(timer));
+    const res = await safeFetch(
+      trimmed,
+      { headers: { Accept: "text/calendar" }, cache: "no-store" },
+      { timeoutMs: FETCH_TIMEOUT_MS, maxBytes: 10 * 1024 * 1024 },
+    );
 
     if (!res.ok) {
       return { ok: false, error: `Calendar service returned ${res.status}` };
     }
 
-    const text = await res.text();
+    const text = res.text;
     const parsed = await ical.parseICS(text);
     const events = expandEvents(parsed, opts.from, opts.to);
     return { ok: true, events };
@@ -151,9 +150,10 @@ export async function fetchAndParseIcs(
     if (err instanceof Error && err.name === "AbortError") {
       return { ok: false, error: "Calendar service timed out" };
     }
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to fetch calendar",
-    };
+    if (err instanceof UnsafeUrlError) {
+      return { ok: false, error: err.message };
+    }
+    // Don't echo low-level network errors (they reveal internal topology).
+    return { ok: false, error: "Failed to fetch calendar" };
   }
 }

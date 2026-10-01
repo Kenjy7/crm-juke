@@ -1,5 +1,7 @@
 import "server-only";
+import { timingSafeEqual } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import { signClick } from "@/features/campaigns/render";
 import { db } from "@/lib/db";
 import { campaignRecipients, campaigns } from "@/lib/db/schema";
 
@@ -30,14 +32,45 @@ export async function recordOpen(recipientId: string): Promise<void> {
   }
 }
 
+function sameSig(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+/**
+ * Only targets we actually put in the mail may be followed: either the
+ * link carries a valid signature, or (mail sent before signing existed)
+ * the URL literally appears in that recipient's campaign body.
+ */
+async function isTrustedTarget(
+  recipientId: string,
+  target: string,
+  sig: string | null,
+): Promise<boolean> {
+  if (sig) {
+    const expected = signClick(recipientId, target);
+    return expected !== null && sameSig(sig, expected);
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(recipientId)) return false;
+  const [row] = await db
+    .select({ body: campaigns.body })
+    .from(campaignRecipients)
+    .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
+    .where(eq(campaignRecipients.id, recipientId))
+    .limit(1);
+  return Boolean(row?.body.includes(target));
+}
+
 /**
  * Records a click and returns the URL to redirect to, or null when the
- * target isn't a plain http(s) link — an open redirect is not something an
- * email footer should hand out.
+ * target isn't a plain http(s) link we sent — an open redirect is not
+ * something an email footer should hand out.
  */
 export async function recordClick(
   recipientId: string,
   target: string | null,
+  sig: string | null,
 ): Promise<string | null> {
   if (!target) return null;
 
@@ -48,6 +81,7 @@ export async function recordClick(
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!(await isTrustedTarget(recipientId, target, sig))) return null;
 
   const [row] = await db
     .update(campaignRecipients)

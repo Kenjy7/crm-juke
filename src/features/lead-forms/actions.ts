@@ -3,14 +3,17 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { leadForms } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import {
+  ActionError,
+  adminActionClient,
+} from "@/lib/safe-action";
 import {
   idSchema,
   leadFormSchema,
   updateLeadFormSchema,
 } from "./schemas";
 
-export const createLeadFormAction = workspaceActionClient
+export const createLeadFormAction = adminActionClient
   .inputSchema(leadFormSchema)
   .action(async ({ parsedInput, ctx }) => {
     const [row] = await ctx.db
@@ -47,7 +50,7 @@ export const createLeadFormAction = workspaceActionClient
     return { id: row.id };
   });
 
-export const updateLeadFormAction = workspaceActionClient
+export const updateLeadFormAction = adminActionClient
   .inputSchema(updateLeadFormSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db
@@ -87,7 +90,7 @@ export const updateLeadFormAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const deleteLeadFormAction = workspaceActionClient
+export const deleteLeadFormAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db

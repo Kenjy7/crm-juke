@@ -5,7 +5,8 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { webhookEndpoints } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient } from "@/lib/safe-action";
+import { assertPublicUrl, UnsafeUrlError } from "@/lib/ssrf";
 
 const WEBHOOK_EVENTS = [
   "contact.created",
@@ -23,18 +24,29 @@ const WEBHOOK_EVENTS = [
 ] as const;
 
 const upsertSchema = z.object({
-  url: z.url(),
+  url: z.url().refine((v) => v.startsWith("https://"), "Webhook URL must use https://"),
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1, "Pick at least one event"),
   description: z.string().trim().max(500),
   enabled: z.boolean(),
 });
 
 const updateSchema = upsertSchema.extend({ id: z.uuid() });
+
+async function ensurePublicWebhookUrl(url: string) {
+  try {
+    await assertPublicUrl(url, { httpsOnly: true });
+  } catch (e) {
+    throw new ActionError(
+      e instanceof UnsafeUrlError ? e.message : "Invalid webhook URL",
+    );
+  }
+}
 const idSchema = z.object({ id: z.uuid() });
 
-export const createWebhookAction = workspaceActionClient
+export const createWebhookAction = adminActionClient
   .inputSchema(upsertSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await ensurePublicWebhookUrl(parsedInput.url);
     const secret = `whsec_${crypto.randomBytes(24).toString("base64url")}`;
 
     const [row] = await ctx.db
@@ -58,9 +70,10 @@ export const createWebhookAction = workspaceActionClient
     return { id: row.id, secret };
   });
 
-export const updateWebhookAction = workspaceActionClient
+export const updateWebhookAction = adminActionClient
   .inputSchema(updateSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await ensurePublicWebhookUrl(parsedInput.url);
     await ctx.db
       .update(webhookEndpoints)
       .set({
@@ -83,7 +96,7 @@ export const updateWebhookAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const deleteWebhookAction = workspaceActionClient
+export const deleteWebhookAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db

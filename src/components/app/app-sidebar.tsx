@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/sidebar";
 import { NavLink } from "@/components/app/nav-link";
 import { UserMenu } from "@/components/app/user-menu";
+import { WorkspaceSwitcher } from "@/features/workspaces/components/workspace-switcher";
 
 const NAV_GROUPS = [
   {
@@ -86,26 +87,21 @@ const ACCOUNT_NAV = [
 ] as const;
 
 export function AppSidebar({
-  workspaceName,
+  activeWorkspaceId,
+  workspaces,
   userEmail,
 }: {
-  workspaceName: string;
+  activeWorkspaceId: string;
+  workspaces: { workspaceId: string; workspaceName: string }[];
   userEmail: string;
 }) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <div className="flex items-center gap-2 px-2 py-1.5">
-          <div className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-md text-xs font-semibold">
-            {workspaceName.slice(0, 1).toUpperCase()}
-          </div>
-          <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="truncate font-semibold">{workspaceName}</span>
-            <span className="text-muted-foreground truncate text-xs">
-              <span className="wordmark">juke</span> CRM
-            </span>
-          </div>
-        </div>
+        <WorkspaceSwitcher
+          activeWorkspaceId={activeWorkspaceId}
+          workspaces={workspaces}
+        />
       </SidebarHeader>
 
       <SidebarContent>

@@ -245,6 +245,10 @@ export const updateInvoiceStatusAction = workspaceActionClient
 export const softDeleteInvoiceAction = workspaceActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
+    // Issued invoices are accounting records (and get purged from the
+    // trash after 30 days) — only owners/admins may delete them. Members
+    // can still discard their own drafts.
+    const isAdmin = ctx.role === "owner" || ctx.role === "admin";
     const [row] = await ctx.db
       .update(invoices)
       .set({ deletedAt: new Date() })
@@ -253,11 +257,18 @@ export const softDeleteInvoiceAction = workspaceActionClient
           eq(invoices.id, parsedInput.id),
           eq(invoices.workspaceId, ctx.workspaceId),
           isNull(invoices.deletedAt),
+          isAdmin ? undefined : eq(invoices.status, "draft"),
         ),
       )
       .returning({ id: invoices.id, number: invoices.number });
 
-    if (!row) throw new ActionError("Invoice not found");
+    if (!row) {
+      throw new ActionError(
+        isAdmin
+          ? "Invoice not found"
+          : "Only owners and admins can delete invoices that are no longer drafts",
+      );
+    }
 
     await logActivity(ctx.db, {
       workspaceId: ctx.workspaceId,

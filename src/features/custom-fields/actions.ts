@@ -3,7 +3,10 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { customFieldDefinitions } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import {
+  ActionError,
+  adminActionClient,
+} from "@/lib/safe-action";
 import {
   createDefinitionSchema,
   idSchema,
@@ -11,7 +14,7 @@ import {
   updateDefinitionSchema,
 } from "./schemas";
 
-export const createDefinitionAction = workspaceActionClient
+export const createDefinitionAction = adminActionClient
   .inputSchema(createDefinitionSchema)
   .action(async ({ parsedInput, ctx }) => {
     const options =
@@ -42,7 +45,7 @@ export const createDefinitionAction = workspaceActionClient
     return { id: row.id };
   });
 
-export const updateDefinitionAction = workspaceActionClient
+export const updateDefinitionAction = adminActionClient
   .inputSchema(updateDefinitionSchema)
   .action(async ({ parsedInput, ctx }) => {
     const options =
@@ -75,7 +78,7 @@ export const updateDefinitionAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const deleteDefinitionAction = workspaceActionClient
+export const deleteDefinitionAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db

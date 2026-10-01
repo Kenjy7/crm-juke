@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { webhookDeliveries, webhookEndpoints } from "@/lib/db/schema";
+import { safeFetch, UnsafeUrlError } from "@/lib/ssrf";
 
 // Sign payloads with HMAC-SHA256 of (timestamp + "." + body), set in
 // X-CRM-Signature: t=<unix>,v1=<hex>. Receivers can verify by recomputing.
@@ -59,28 +60,34 @@ export async function dispatchWebhook(
       let statusCode: number | null = null;
       let errorMsg: string | null = null;
 
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
       try {
-        const res = await fetch(ep.url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CRM-Event": event,
-            "X-CRM-Signature": `t=${ts},v1=${sig}`,
-            "User-Agent": "crm-juke-webhooks/1.0",
+        const res = await safeFetch(
+          ep.url,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CRM-Event": event,
+              "X-CRM-Signature": `t=${ts},v1=${sig}`,
+              "User-Agent": "crm-juke-webhooks/1.0",
+            },
+            body,
           },
-          body,
-          signal: ctrl.signal,
-        });
+          { httpsOnly: true, maxRedirects: 0, maxBytes: 64 * 1024, timeoutMs: TIMEOUT_MS },
+        );
         statusCode = res.status;
         if (!res.ok) {
           errorMsg = `HTTP ${res.status}`;
         }
       } catch (e) {
-        errorMsg = e instanceof Error ? e.message : "Delivery failed";
-      } finally {
-        clearTimeout(timer);
+        // Generic message: raw network errors would turn delivery logs into
+        // an internal port scanner.
+        errorMsg =
+          e instanceof UnsafeUrlError
+            ? e.message
+            : e instanceof Error && e.name === "AbortError"
+              ? "Timed out"
+              : "Delivery failed";
       }
 
       const ok = statusCode !== null && statusCode >= 200 && statusCode < 300;

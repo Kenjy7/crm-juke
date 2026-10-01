@@ -127,7 +127,12 @@ export async function getQuoteByPublicToken(token: string) {
       ? db
           .select()
           .from(companies)
-          .where(eq(companies.id, quote.companyId))
+          .where(
+            and(
+              eq(companies.id, quote.companyId),
+              eq(companies.workspaceId, quote.workspaceId),
+            ),
+          )
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
@@ -135,7 +140,12 @@ export async function getQuoteByPublicToken(token: string) {
       ? db
           .select()
           .from(contacts)
-          .where(eq(contacts.id, quote.contactId))
+          .where(
+            and(
+              eq(contacts.id, quote.contactId),
+              eq(contacts.workspaceId, quote.workspaceId),
+            ),
+          )
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),

@@ -7,9 +7,14 @@ import { ProspectSourceError, type FoundProspect, type SourceBatch } from "./typ
 // list companies per postal code but not filter on activity or start
 // date, so we page through each postal code and filter here. A big
 // postal code takes several runs: the cursor remembers where we were.
+//
+// Pages hold 25 companies (per_page is ignored), sorted by company
+// number, so oldest first. With a "founded within" filter we walk a
+// postal code backwards from its last page and stop at the first page
+// that only has older companies; otherwise a round wastes its whole
+// budget and daily quota on decades-old companies.
 
 const BASE = "https://cbeapi.be/api/v1";
-const PER_PAGE = 100;
 
 type CbeCompany = {
   cbe_number: string;
@@ -40,7 +45,13 @@ type Page = {
   meta?: { current_page: number; last_page: number };
 };
 
-export type KboCursor = { postCodeIndex: number; page: number };
+// `newestFirst` marks a backwards walk; page 0 means "last page not
+// looked up yet".
+export type KboCursor = {
+  postCodeIndex: number;
+  page: number;
+  newestFirst?: boolean;
+};
 
 export function isKboConfigured() {
   return Boolean(env.CBEAPI_KEY);
@@ -107,16 +118,17 @@ export async function searchKbo(
     : null;
 
   const found: FoundProspect[] = [];
-  let { postCodeIndex, page } = cursor ?? { postCodeIndex: 0, page: 1 };
+  const newestFirst = cutoff !== null;
+  let { postCodeIndex, page } = cursor ?? { postCodeIndex: 0, page: 0 };
+  // A cursor from the other walking direction can't be resumed: restart
+  // that postal code.
+  if (cursor && (cursor.newestFirst ?? false) !== newestFirst) page = 0;
+  if (!newestFirst && page === 0) page = 1;
 
-  while (postCodeIndex < config.postCodes.length) {
-    if (Date.now() > deadline) {
-      return { found, cursor: { postCodeIndex, page } };
-    }
+  const fetchPage = async (n: number) => {
     const params = new URLSearchParams({
       post_code: config.postCodes[postCodeIndex]!,
-      page: String(page),
-      per_page: String(PER_PAGE),
+      page: String(n),
       lang: "nl",
     });
     const res = await fetch(`${BASE}/company/search?${params}`, {
@@ -125,25 +137,47 @@ export async function searchKbo(
         Authorization: `Bearer ${env.CBEAPI_KEY}`,
       },
     });
-    if (res.status === 429) {
-      // Daily quota spent: keep the cursor and try again next run.
-      return { found, cursor: { postCodeIndex, page } };
-    }
+    // Daily quota spent: keep the cursor and try again next run.
+    if (res.status === 429) return null;
     if (!res.ok) {
       const body = await res.text();
       throw new ProspectSourceError(`CBEAPI ${res.status}: ${body.slice(0, 300)}`);
     }
-    const data = (await res.json()) as Page;
-    for (const c of data.data ?? []) {
+    return (await res.json()) as Page;
+  };
+
+  while (postCodeIndex < config.postCodes.length) {
+    const pause = { found, cursor: { postCodeIndex, page, newestFirst } };
+    if (Date.now() > deadline) return pause;
+
+    if (page === 0) {
+      // Page 1 only tells us where the last (newest) page is.
+      const first = await fetchPage(1);
+      if (!first) return pause;
+      page = Math.max(first.meta?.last_page ?? 1, 1);
+      continue;
+    }
+
+    const data = await fetchPage(page);
+    if (!data) return pause;
+    const rows = data.data ?? [];
+    for (const c of rows) {
       if (matches(c, config, cutoff)) found.push(toProspect(c));
     }
 
-    const last = data.meta?.last_page ?? page;
-    if (page < last && (data.data?.length ?? 0) > 0) {
-      page++;
+    let postCodeDone: boolean;
+    if (newestFirst) {
+      const allOlder = rows.every((c) => !c.start_date || c.start_date < cutoff!);
+      postCodeDone = page <= 1 || allOlder;
+      page--;
     } else {
+      const last = data.meta?.last_page ?? page;
+      postCodeDone = page >= last || rows.length === 0;
+      page++;
+    }
+    if (postCodeDone) {
       postCodeIndex++;
-      page = 1;
+      page = newestFirst ? 0 : 1;
     }
   }
   return { found, cursor: null };

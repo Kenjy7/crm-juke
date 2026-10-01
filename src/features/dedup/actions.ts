@@ -19,14 +19,17 @@ import {
   tasks,
   timeEntries,
 } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import {
+  ActionError,
+  adminActionClient,
+} from "@/lib/safe-action";
 
 const mergeSchema = z.object({
   primaryId: z.uuid(),
   duplicateIds: z.array(z.uuid()).min(1).max(20),
 });
 
-export const mergeContactsAction = workspaceActionClient
+export const mergeContactsAction = adminActionClient
   .inputSchema(mergeSchema)
   .action(async ({ parsedInput, ctx }) => {
     const { primaryId, duplicateIds } = parsedInput;
@@ -219,7 +222,7 @@ export const mergeContactsAction = workspaceActionClient
     return { primaryId, mergedCount: duplicateIds.length };
   });
 
-export const mergeCompaniesAction = workspaceActionClient
+export const mergeCompaniesAction = adminActionClient
   .inputSchema(mergeSchema)
   .action(async ({ parsedInput, ctx }) => {
     const { primaryId, duplicateIds } = parsedInput;

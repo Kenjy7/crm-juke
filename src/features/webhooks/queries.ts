@@ -1,14 +1,22 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, getTableColumns } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import { webhookDeliveries, webhookEndpoints } from "@/lib/db/schema";
+
+// Everything except the signing secret — it is shown once on creation and
+// must not ride along in every page payload.
+const publicColumns = (() => {
+  const { secret, ...rest } = getTableColumns(webhookEndpoints);
+  void secret;
+  return rest;
+})();
 
 export async function listWebhooks() {
   const user = await requireUser();
   return withRLS(user.id, (tx) =>
     tx
-      .select()
+      .select(publicColumns)
       .from(webhookEndpoints)
       .orderBy(desc(webhookEndpoints.createdAt)),
   );

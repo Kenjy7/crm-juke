@@ -12,11 +12,25 @@ import {
   tasks,
 } from "@/lib/db/schema";
 import { logActivity } from "@/lib/activity";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { LEAD_FORM_FIELDS } from "@/features/lead-forms/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_FIELD_LEN = 2000;
+const MAX_BODY_BYTES = 32 * 1024;
+// Only known fields (+ the honeypot) are kept; anything else is dropped so
+// the endpoint can't be used to stuff arbitrary blobs into the database.
+const ALLOWED_KEYS = new Set<string>([...LEAD_FORM_FIELDS, "website2"]);
+
+function clientIp(req: Request): string {
+  return (
+    req.headers.get("x-nf-client-connection-ip") ??
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown"
+  );
+}
 
 // Tomorrow as a yyyy-mm-dd date, in local time. Going through
 // toISOString() would shift the date back a day for anything submitted
@@ -36,15 +50,18 @@ async function readPayload(req: Request): Promise<Record<string, string>> {
   const ct = req.headers.get("content-type") ?? "";
   if (ct.includes("application/json")) {
     const data = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!data || typeof data !== "object") return {};
     return Object.fromEntries(
-      Object.entries(data).map(([k, v]) => [k, sanitise(v)]),
+      Object.entries(data)
+        .filter(([k]) => ALLOWED_KEYS.has(k))
+        .map(([k, v]) => [k, sanitise(v)]),
     );
   }
   const fd = await req.formData().catch(() => null);
   if (!fd) return {};
   const out: Record<string, string> = {};
   for (const [k, v] of fd.entries()) {
-    if (typeof v === "string") out[k] = sanitise(v);
+    if (typeof v === "string" && ALLOWED_KEYS.has(k)) out[k] = sanitise(v);
   }
   return out;
 }
@@ -54,6 +71,23 @@ export async function POST(
   ctx: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await ctx.params;
+
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  }
+
+  const ip = clientIp(req);
+  const [perIp, perForm] = await Promise.all([
+    checkRateLimit({ key: `form:${slug}:ip:${ip}`, limit: 5, windowMinutes: 10 }),
+    checkRateLimit({ key: `form:${slug}:all`, limit: 200, windowMinutes: 60 }),
+  ]);
+  if (!perIp.ok || !perForm.ok) {
+    return NextResponse.json(
+      { error: "Too many submissions, please try again later" },
+      { status: 429 },
+    );
+  }
+
   const form = await getLeadFormBySlug(slug);
   if (!form) {
     return NextResponse.json({ error: "Form not found" }, { status: 404 });

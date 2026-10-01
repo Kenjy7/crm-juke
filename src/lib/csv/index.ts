@@ -11,12 +11,18 @@ export type CsvValue =
   | undefined;
 
 const NEEDS_QUOTING = /[",\r\n]/;
+// Spreadsheet apps evaluate cells starting with these as formulas
+// (=HYPERLINK exfiltration, DDE). Lead-form and inbound-mail data is
+// attacker-controlled, so neutralise with a leading apostrophe.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
 export function csvField(value: CsvValue): string {
   if (value === null || value === undefined) return "";
   if (value instanceof Date) return value.toISOString();
-  const s =
+  const raw =
     typeof value === "bigint" ? value.toString() : String(value);
+  const s =
+    typeof value === "string" && FORMULA_PREFIX.test(raw) ? `'${raw}` : raw;
   if (NEEDS_QUOTING.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

@@ -19,6 +19,34 @@ export const PROSPECT_ROW_SOURCE_LABELS: Record<ProspectRowSource, string> = {
 export const PROSPECT_STATUSES = ["new", "added", "dismissed"] as const;
 export type ProspectStatus = (typeof PROSPECT_STATUSES)[number];
 
+// Why a prospect was dismissed. The reason tells the finder *what* was
+// wrong, so it only learns from that part (a "wrong area" dismissal says
+// nothing about the sector).
+export const DISMISS_REASONS = [
+  "has_website",
+  "wrong_sector",
+  "wrong_area",
+  "too_big",
+  "too_small",
+  "no_contact",
+  "closed",
+  "known",
+  "other",
+] as const;
+export type DismissReason = (typeof DISMISS_REASONS)[number];
+
+export const DISMISS_REASON_LABELS: Record<DismissReason, string> = {
+  has_website: "Already has a good website",
+  wrong_sector: "Wrong sector",
+  wrong_area: "Outside my area",
+  too_big: "Too big / chain",
+  too_small: "Too small / hobby",
+  no_contact: "No way to reach them",
+  closed: "Closed or inactive",
+  known: "Already known / customer",
+  other: "Other",
+};
+
 export const googleSearchConfigSchema = z.object({
   // Free text, as you'd type it in Google Maps: "kapper Gent".
   query: z.string().trim().min(2, "Required").max(200),
@@ -66,3 +94,9 @@ export type SaveSearchValues = z.input<typeof saveSearchSchema>;
 
 export const idSchema = z.object({ id: z.uuid() });
 export const idsSchema = z.object({ ids: z.array(z.uuid()).min(1).max(200) });
+
+export const dismissSchema = idsSchema.extend({
+  reason: z.enum(DISMISS_REASONS).nullable().default(null),
+  note: z.string().trim().max(500).nullable().default(null),
+});
+export type DismissValues = z.input<typeof dismissSchema>;

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { env } from "@/env";
 
 // Campaign bodies are written as plain text with {{merge_field}}
@@ -60,9 +61,27 @@ export function trackingPixelUrl(recipientId: string): string {
   return new URL(`/api/m/o/${recipientId}`, env.NEXT_PUBLIC_APP_URL).toString();
 }
 
+// Click links are signed so /api/m/c can't be used as an open redirect.
+// The key is derived from an existing server secret (domain-separated).
+function clickSigningKey(): string | null {
+  const base = env.MAIL_TOKEN_KEY ?? env.SUPABASE_SECRET_KEY ?? env.CRON_SECRET;
+  return base ? `click-tracking:${base}` : null;
+}
+
+export function signClick(recipientId: string, target: string): string | null {
+  const key = clickSigningKey();
+  if (!key) return null;
+  return createHmac("sha256", key)
+    .update(`${recipientId}\n${target}`)
+    .digest("base64url")
+    .slice(0, 32);
+}
+
 export function clickUrl(recipientId: string, target: string): string {
   const url = new URL(`/api/m/c/${recipientId}`, env.NEXT_PUBLIC_APP_URL);
   url.searchParams.set("u", target);
+  const sig = signClick(recipientId, target);
+  if (sig) url.searchParams.set("s", sig);
   return url.toString();
 }
 

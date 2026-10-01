@@ -1,7 +1,7 @@
 "use server";
 
 import crypto from "node:crypto";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/activity";
@@ -419,6 +419,7 @@ export const publicAcceptQuoteAction = actionClient
         workspaceId: quotes.workspaceId,
         number: quotes.number,
         status: quotes.status,
+        validUntil: quotes.validUntil,
       })
       .from(quotes)
       .where(
@@ -434,8 +435,12 @@ export const publicAcceptQuoteAction = actionClient
     if (quote.status !== "sent" && quote.status !== "draft") {
       throw new ActionError("This quote can no longer be accepted");
     }
+    if (quote.validUntil && quote.validUntil < new Date().toISOString().slice(0, 10)) {
+      throw new ActionError("This quote has expired");
+    }
 
-    await db
+    // Conditional on status so a concurrent reject/accept can't both win.
+    const [accepted] = await db
       .update(quotes)
       .set({
         status: "accepted",
@@ -443,7 +448,11 @@ export const publicAcceptQuoteAction = actionClient
         publicResponseNote:
           parsedInput.note.trim() === "" ? null : parsedInput.note.trim(),
       })
-      .where(eq(quotes.id, quote.id));
+      .where(
+        and(eq(quotes.id, quote.id), inArray(quotes.status, ["sent", "draft"])),
+      )
+      .returning({ id: quotes.id });
+    if (!accepted) throw new ActionError("This quote can no longer be accepted");
 
     await logPublicResponse({
       workspaceId: quote.workspaceId,
@@ -478,8 +487,11 @@ export const publicRejectQuoteAction = actionClient
 
     if (!quote) throw new ActionError("Link is invalid or expired");
     if (quote.status === "rejected") return { id: quote.id };
+    if (quote.status !== "sent" && quote.status !== "draft") {
+      throw new ActionError("This quote can no longer be declined");
+    }
 
-    await db
+    const [rejected] = await db
       .update(quotes)
       .set({
         status: "rejected",
@@ -487,7 +499,11 @@ export const publicRejectQuoteAction = actionClient
         publicResponseNote:
           parsedInput.note.trim() === "" ? null : parsedInput.note.trim(),
       })
-      .where(eq(quotes.id, quote.id));
+      .where(
+        and(eq(quotes.id, quote.id), inArray(quotes.status, ["sent", "draft"])),
+      )
+      .returning({ id: quotes.id });
+    if (!rejected) throw new ActionError("This quote can no longer be declined");
 
     await logPublicResponse({
       workspaceId: quote.workspaceId,

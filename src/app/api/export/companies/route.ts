@@ -2,13 +2,19 @@ import { isNull } from "drizzle-orm";
 import { csvFromRows, csvResponse } from "@/lib/csv";
 import { withRLS } from "@/lib/db";
 import { companies } from "@/lib/db/schema";
-import { requireUser } from "@/lib/auth";
+import { requireWorkspace } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const user = await requireUser();
+  const { user, role } = await requireWorkspace();
+  // A full export is the whole customer base in one file: owners/admins only.
+  if (role !== "owner" && role !== "admin") {
+    return new Response("Only owners and admins can export data", {
+      status: 403,
+    });
+  }
 
   const rows = await withRLS(user.id, (tx) =>
     tx.select().from(companies).where(isNull(companies.deletedAt)),

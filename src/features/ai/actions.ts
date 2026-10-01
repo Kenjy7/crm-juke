@@ -14,6 +14,11 @@ import {
   AiUnavailableError,
   getAnthropic,
 } from "@/lib/ai/client";
+import {
+  completeJson,
+  isOpenAiConfigured,
+  OpenAiUnavailableError,
+} from "@/lib/ai/openai";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { describeActivity } from "@/features/activity/utils";
 import { formatCents, formatDateString } from "@/lib/format";
@@ -325,8 +330,7 @@ function formatNotes(rows: { createdAt: Date; content: string }[]) {
 export const summarizeRecordAction = workspaceActionClient
   .inputSchema(summarizeInput)
   .action(async ({ parsedInput, ctx }): Promise<RecordSummary> => {
-    const client = getAnthropic();
-    if (!client) throw new AiUnavailableError();
+    if (!isOpenAiConfigured()) throw new OpenAiUnavailableError();
 
     const limit = await checkRateLimit({
       key: `ai:summary:${ctx.userId}`,
@@ -350,19 +354,11 @@ export const summarizeRecordAction = workspaceActionClient
 
     const userPrompt = `${context}\n\nWrite the summary and next steps as strict JSON.`;
 
-    const response = await client.messages.create({
-      model: AI_MODEL,
-      max_tokens: 600,
+    const raw = await completeJson({
       system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: userPrompt }],
+      user: userPrompt,
+      maxTokens: 800,
     });
-
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      throw new ActionError("AI returned no usable response");
-    }
-
-    const raw = textBlock.text.trim();
     const jsonText = raw
       .replace(/^```json\s*/i, "")
       .replace(/^```\s*/i, "")

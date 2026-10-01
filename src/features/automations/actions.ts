@@ -3,7 +3,10 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { automations } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import {
+  ActionError,
+  adminActionClient,
+} from "@/lib/safe-action";
 import {
   type AutomationFormValues,
   automationFormSchema,
@@ -18,7 +21,7 @@ function buildTriggerConfig(input: AutomationFormValues): Record<string, unknown
   return {};
 }
 
-export const createAutomationAction = workspaceActionClient
+export const createAutomationAction = adminActionClient
   .inputSchema(automationFormSchema)
   .action(async ({ parsedInput, ctx }) => {
     const [row] = await ctx.db
@@ -43,7 +46,7 @@ export const createAutomationAction = workspaceActionClient
     return { id: row.id };
   });
 
-export const updateAutomationAction = workspaceActionClient
+export const updateAutomationAction = adminActionClient
   .inputSchema(updateAutomationSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db
@@ -70,7 +73,7 @@ export const updateAutomationAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const toggleAutomationAction = workspaceActionClient
+export const toggleAutomationAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     const [current] = await ctx.db
@@ -99,7 +102,7 @@ export const toggleAutomationAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const deleteAutomationAction = workspaceActionClient
+export const deleteAutomationAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db

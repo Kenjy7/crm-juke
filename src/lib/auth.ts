@@ -1,9 +1,7 @@
 import "server-only";
-import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { withRLS } from "@/lib/db";
-import { workspaceMembers, workspaces } from "@/lib/db/schema";
+import { resolveActiveWorkspace } from "@/lib/active-workspace";
 import { createClient } from "@/lib/supabase/server";
 
 // React `cache` memoises across the whole render of a single request.
@@ -22,18 +20,7 @@ export const requireUser = cache(async () => {
 
 export const requireWorkspace = cache(async () => {
   const user = await requireUser();
-  const [membership] = await withRLS(user.id, (tx) =>
-    tx
-      .select({
-        workspaceId: workspaceMembers.workspaceId,
-        role: workspaceMembers.role,
-        workspaceName: workspaces.name,
-      })
-      .from(workspaceMembers)
-      .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
-      .where(eq(workspaceMembers.userId, user.id))
-      .limit(1),
-  );
+  const membership = await resolveActiveWorkspace(user.id);
 
   if (!membership) {
     throw new Error(

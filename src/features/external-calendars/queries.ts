@@ -13,12 +13,17 @@ export async function listExternalCalendars() {
   const user = await requireUser();
   const { workspaceId } = await requireWorkspace();
 
-  return withRLS(user.id, (tx) =>
+  const rows = await withRLS(user.id, (tx) =>
     tx
       .select()
       .from(externalCalendars)
       .where(eq(externalCalendars.workspaceId, workspaceId))
       .orderBy(asc(externalCalendars.createdAt)),
+  );
+  // A private ICS URL grants full read access to that person's calendar —
+  // only its owner gets to see it.
+  return rows.map((r) =>
+    r.userId === user.id ? r : { ...r, icsUrl: "" },
   );
 }
 

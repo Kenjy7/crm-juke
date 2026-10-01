@@ -6,6 +6,7 @@ import { logActivity } from "@/lib/activity";
 import { companies, contacts, deals, workspaces } from "@/lib/db/schema";
 import {
   ActionError,
+  adminActionClient,
   authActionClient,
   workspaceActionClient,
 } from "@/lib/safe-action";
@@ -172,7 +173,7 @@ export const restoreFromTrashAction = workspaceActionClient
     return { ok: true };
   });
 
-export const purgeFromTrashAction = workspaceActionClient
+export const purgeFromTrashAction = adminActionClient
   .inputSchema(trashTargetSchema)
   .action(async ({ parsedInput, ctx }) => {
     if (parsedInput.type === "company") {

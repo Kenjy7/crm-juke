@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { apiKeys } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import { ActionError, adminActionClient } from "@/lib/safe-action";
 import { generateKey } from "./auth";
 
 const createSchema = z.object({
@@ -15,7 +15,7 @@ const createSchema = z.object({
 const idSchema = z.object({ id: z.uuid() });
 
 // Returns the raw key ONCE. After this it lives only as a SHA-256 hash.
-export const createApiKeyAction = workspaceActionClient
+export const createApiKeyAction = adminActionClient
   .inputSchema(createSchema)
   .action(async ({ parsedInput, ctx }) => {
     const { raw, prefix, hash } = generateKey();
@@ -38,7 +38,7 @@ export const createApiKeyAction = workspaceActionClient
     return { id: row.id, key: raw };
   });
 
-export const revokeApiKeyAction = workspaceActionClient
+export const revokeApiKeyAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db

@@ -9,7 +9,11 @@ import { deleteWebhookAction } from "@/features/webhooks/actions";
 import type { WebhookEndpoint } from "@/lib/db/schema";
 import { WebhookFormDialog } from "./webhook-form-dialog";
 
-export function WebhooksTable({ endpoints }: { endpoints: WebhookEndpoint[] }) {
+export function WebhooksTable({
+  endpoints,
+}: {
+  endpoints: Omit<WebhookEndpoint, "secret">[];
+}) {
   const remove = useAction(deleteWebhookAction, {
     onSuccess() {
       toast.success("Webhook deleted");

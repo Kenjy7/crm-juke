@@ -9,11 +9,11 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import Link from "next/link";
 import { useAction } from "next-safe-action/hooks";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { updateLeadStatusAction } from "@/features/leads/actions";
+import { LeadDetailsSheet } from "@/features/leads/components/lead-details-sheet";
 import { LEAD_STATUS_DOT } from "@/features/leads/components/lead-status-badge";
 import type { LeadListItem } from "@/features/leads/queries";
 import {
@@ -40,6 +40,7 @@ type Card = {
   companyName: string | null;
   source: string | null;
   formName: string | null;
+  message: string | null;
   createdAt: Date;
 };
 
@@ -55,6 +56,7 @@ function toCard(item: LeadListItem): Card {
     companyName: item.companyName,
     source: c.leadSource,
     formName: item.formName,
+    message: item.submission?.message?.trim() || null,
     createdAt: c.createdAt,
   };
 }
@@ -64,6 +66,8 @@ export function LeadsBoard({ rows }: { rows: LeadListItem[] }) {
   // status override. That way a revalidate (a new lead, a change someone
   // else made) shows up without an effect syncing two copies of the truth.
   const [overrides, setOverrides] = useState<Record<string, LeadStatus>>({});
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openLead = rows.find((r) => r.contact.id === openId) ?? null;
 
   const cards = useMemo(
     () =>
@@ -112,12 +116,22 @@ export function LeadsBoard({ rows }: { rows: LeadListItem[] }) {
               count={statusCards.length}
             >
               {statusCards.map((card) => (
-                <LeadCard key={card.id} card={card} />
+                <LeadCard
+                  key={card.id}
+                  card={card}
+                  onOpen={() => setOpenId(card.id)}
+                />
               ))}
             </Column>
           );
         })}
       </div>
+      <LeadDetailsSheet
+        lead={openLead}
+        onOpenChange={(open) => {
+          if (!open) setOpenId(null);
+        }}
+      />
     </DndContext>
   );
 }
@@ -155,7 +169,7 @@ function Column({
   );
 }
 
-function LeadCard({ card }: { card: Card }) {
+function LeadCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({ id: card.id });
 
@@ -176,8 +190,14 @@ function LeadCard({ card }: { card: Card }) {
       )}
       {...attributes}
       {...listeners}
+      // The pointer sensor only starts a drag after 4px of movement, so a
+      // plain click still lands here and opens the full lead.
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onOpen();
+      }}
     >
-      <div className="font-medium">{card.name}</div>
+      <div className="break-words font-medium">{card.name}</div>
       {card.companyName && (
         <div className="text-muted-foreground mt-0.5 truncate text-xs">
           {card.companyName}
@@ -197,13 +217,11 @@ function LeadCard({ card }: { card: Card }) {
           {ageDays === 0 ? "today" : `${ageDays}d`}
         </span>
       </div>
-      <Link
-        href={`/contacts/${card.id}`}
-        onPointerDown={(e) => e.stopPropagation()}
-        className="text-muted-foreground hover:text-foreground absolute right-2 top-2 text-xs opacity-0 group-hover:opacity-100 hover:underline"
-      >
-        Open
-      </Link>
+      {card.message && (
+        <p className="text-muted-foreground mt-1.5 line-clamp-2 break-words text-xs">
+          {card.message}
+        </p>
+      )}
     </div>
   );
 }

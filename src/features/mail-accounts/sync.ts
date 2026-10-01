@@ -1,7 +1,12 @@
 import "server-only";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { emailMessages, mailAccounts, type MailAccount } from "@/lib/db/schema";
+import {
+  emailMessages,
+  mailAccounts,
+  workspaceMembers,
+  type MailAccount,
+} from "@/lib/db/schema";
 import { matchContactByEmail } from "@/features/email/match";
 import { createLeadFromEmail, isLeadCandidate } from "./auto-lead";
 import { getAccessToken, graphFetch, MicrosoftAuthError } from "./microsoft";
@@ -262,7 +267,18 @@ export async function syncMailAccount(account: MailAccount): Promise<SyncResult>
 }
 
 export async function syncAllMailAccounts() {
-  const accounts = await db.select().from(mailAccounts);
+  // Only mailboxes whose owner is still a member of that workspace: a
+  // removed teammate's mail must stop flowing in.
+  const accounts = await db
+    .select(getTableColumns(mailAccounts))
+    .from(mailAccounts)
+    .innerJoin(
+      workspaceMembers,
+      and(
+        eq(workspaceMembers.workspaceId, mailAccounts.workspaceId),
+        eq(workspaceMembers.userId, mailAccounts.userId),
+      ),
+    );
   const results = [];
   for (const account of accounts) {
     results.push({ id: account.id, ...(await syncMailAccount(account)) });

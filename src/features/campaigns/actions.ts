@@ -8,7 +8,11 @@ import {
   mailAccounts,
   segments,
 } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import {
+  ActionError,
+  adminActionClient,
+  workspaceActionClient,
+} from "@/lib/safe-action";
 import { selectSegmentMembers } from "@/features/segments/queries";
 import { parseRules } from "@/features/segments/schemas";
 import { getAccessToken, sendViaGraph } from "@/features/mail-accounts/microsoft";
@@ -95,7 +99,7 @@ export const updateCampaignAction = workspaceActionClient
  * Freezes the audience and queues the campaign. Recipients are written
  * once: re-queueing a paused campaign keeps everyone who already got it.
  */
-export const queueCampaignAction = workspaceActionClient
+export const queueCampaignAction = adminActionClient
   .inputSchema(sendCampaignSchema)
   .action(async ({ parsedInput, ctx }) => {
     const campaign = await requireCampaign(
@@ -198,7 +202,7 @@ export const queueCampaignAction = workspaceActionClient
  * Sends the next slice right away instead of waiting for the cron. Kept
  * small so the request comes back quickly; the rest follows automatically.
  */
-export const sendNextBatchAction = workspaceActionClient
+export const sendNextBatchAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     const campaign = await requireCampaign(
@@ -237,7 +241,7 @@ export const pauseCampaignAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const resumeCampaignAction = workspaceActionClient
+export const resumeCampaignAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db

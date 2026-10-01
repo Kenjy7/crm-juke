@@ -1166,6 +1166,11 @@ export const prospects = pgTable(
     foundedOn: date(),
     mapsUrl: text(),
     status: text().$type<"new" | "added" | "dismissed">().notNull().default("new"),
+    // Why it was dismissed (see DISMISS_REASONS); the finder learns from
+    // these which kinds of prospects to rank lower next time.
+    dismissReason: text(),
+    dismissNote: text(),
+    reviewedAt: timestamp({ withTimezone: true }),
     companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
     contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
     ...address,

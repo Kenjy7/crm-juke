@@ -34,6 +34,7 @@ import { HistoryCard } from "@/features/history/components/history-card";
 import { listHistoryFor } from "@/features/history/queries";
 import { LinkedDocumentsCard } from "@/features/documents/components/linked-documents-card";
 import { isAiConfigured } from "@/lib/ai/client";
+import { isOpenAiConfigured } from "@/lib/ai/openai";
 import { COUNTRY_NAMES } from "@/lib/countries";
 
 export default async function ContactDetailPage({
@@ -266,7 +267,7 @@ export default async function ContactDetailPage({
               <RecordSummaryPanel
                 type="contact"
                 id={contact.id}
-                configured={isAiConfigured()}
+                configured={isOpenAiConfigured()}
               />
             </div>
           </div>

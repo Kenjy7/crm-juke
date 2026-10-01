@@ -1,9 +1,8 @@
 import "server-only";
 import * as Sentry from "@sentry/nextjs";
-import { eq } from "drizzle-orm";
 import { createSafeActionClient } from "next-safe-action";
 import { db, withRLS } from "@/lib/db";
-import { workspaceMembers } from "@/lib/db/schema";
+import { resolveActiveWorkspace } from "@/lib/active-workspace";
 import { createClient } from "@/lib/supabase/server";
 
 export class ActionError extends Error {
@@ -43,36 +42,41 @@ export const authActionClient = actionClient.use(async ({ next }) => {
 
 export const workspaceActionClient = authActionClient.use(
   async ({ next, ctx }) => {
-    return withRLS(ctx.userId, async (tx) => {
-      const [membership] = await tx
-        .select({
-          workspaceId: workspaceMembers.workspaceId,
-          role: workspaceMembers.role,
-        })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.userId, ctx.userId))
-        .limit(1);
+    const membership = await resolveActiveWorkspace(ctx.userId);
+    if (!membership) throw new ActionError("No workspace found");
 
-      if (!membership) throw new ActionError("No workspace found");
+    // Viewers are read-only — block every action wrapped in this client.
+    // This is intentionally blanket: anything that goes through
+    // workspaceActionClient is a mutation by convention.
+    if (membership.role === "viewer") {
+      throw new ActionError(
+        "Your role is read-only. Ask an admin to upgrade you to make changes.",
+      );
+    }
 
-      // Viewers are read-only — block every action wrapped in this client.
-      // This is intentionally blanket: anything that goes through
-      // workspaceActionClient is a mutation by convention.
-      if (membership.role === "viewer") {
-        throw new ActionError(
-          "Your role is read-only. Ask an admin to upgrade you to make changes.",
-        );
-      }
+    return withRLS(
+      ctx.userId,
+      (tx) =>
+        next({
+          ctx: {
+            ...ctx,
+            workspaceId: membership.workspaceId,
+            role: membership.role,
+            db: tx,
+          },
+        }),
+      membership.workspaceId,
+    );
+  },
+);
 
-      return next({
-        ctx: {
-          ...ctx,
-          workspaceId: membership.workspaceId,
-          role: membership.role,
-          db: tx,
-        },
-      });
-    });
+// Owner/admin-only operations (API keys, webhooks, member management).
+export const adminActionClient = workspaceActionClient.use(
+  async ({ next, ctx }) => {
+    if (ctx.role !== "owner" && ctx.role !== "admin") {
+      throw new ActionError("Only owners and admins can do this");
+    }
+    return next({ ctx });
   },
 );
 

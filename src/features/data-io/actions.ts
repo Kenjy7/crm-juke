@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
 import { companies, contacts } from "@/lib/db/schema";
 import { LEAD_STATUSES, type LeadStatus } from "@/features/leads/schemas";
-import { workspaceActionClient } from "@/lib/safe-action";
+import {
+  adminActionClient,
+} from "@/lib/safe-action";
 import {
   companyImportSchema,
   contactImportSchema,
@@ -47,7 +49,7 @@ function parseCountryCode(s: string): string | null {
   return /^[A-Z]{2}$/.test(v) ? v : null;
 }
 
-export const importCompaniesAction = workspaceActionClient
+export const importCompaniesAction = adminActionClient
   .inputSchema(companyImportSchema)
   .action(async ({ parsedInput, ctx }): Promise<ImportResult> => {
     const errors: ImportResult["errors"] = [];
@@ -112,7 +114,7 @@ export const importCompaniesAction = workspaceActionClient
     return { inserted, skipped, errors };
   });
 
-export const importContactsAction = workspaceActionClient
+export const importContactsAction = adminActionClient
   .inputSchema(contactImportSchema)
   .action(async ({ parsedInput, ctx }): Promise<ImportResult> => {
     const errors: ImportResult["errors"] = [];

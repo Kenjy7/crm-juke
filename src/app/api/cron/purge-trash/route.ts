@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { env } from "@/env";
+import { secretsEqual } from "@/lib/crypto";
 import { purgeOldTrash } from "@/features/trash/purge";
 
 export const runtime = "nodejs";
@@ -12,7 +13,7 @@ async function handle(req: Request) {
       { status: 503 },
     );
   }
-  if (req.headers.get("authorization") !== `Bearer ${env.CRON_SECRET}`) {
+  if (!secretsEqual(req.headers.get("authorization"), `Bearer ${env.CRON_SECRET}`)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

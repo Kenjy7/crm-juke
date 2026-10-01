@@ -46,7 +46,11 @@ const EVENTS = [
 
 type Props =
   | { mode: "create"; children: React.ReactNode }
-  | { mode: "edit"; endpoint: WebhookEndpoint; children: React.ReactNode };
+  | {
+      mode: "edit";
+      endpoint: Omit<WebhookEndpoint, "secret">;
+      children: React.ReactNode;
+    };
 
 export function WebhookFormDialog(props: Props) {
   const [open, setOpen] = useState(false);

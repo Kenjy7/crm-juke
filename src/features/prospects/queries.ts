@@ -1,9 +1,15 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { prospects, prospectSearches } from "@/lib/db/schema";
-import type { ProspectStatus } from "./schemas";
+import { contacts, prospects, prospectSearches } from "@/lib/db/schema";
+import {
+  buildModel,
+  scoreProspect,
+  suggestImprovements,
+  type Fit,
+} from "./learning";
+import { DISMISS_REASON_LABELS, type ProspectStatus } from "./schemas";
 
 export async function listProspectSearches() {
   const { userId, workspaceId } = await requireWorkspace();
@@ -53,3 +59,71 @@ export async function countProspectsByStatus(): Promise<Record<string, number>> 
   );
   return Object.fromEntries(rows.map((r) => [r.status, r.count]));
 }
+
+// Enough to learn from without loading a workspace's whole history.
+const HISTORY_LIMIT = 3000;
+
+async function loadReviewHistory() {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, (tx) =>
+    tx
+      .select({
+        status: prospects.status,
+        dismissReason: prospects.dismissReason,
+        leadStatus: contacts.leadStatus,
+        searchId: prospects.searchId,
+        category: prospects.category,
+        city: prospects.city,
+        postalCode: prospects.postalCode,
+        website: prospects.website,
+        phone: prospects.phone,
+        email: prospects.email,
+      })
+      .from(prospects)
+      .leftJoin(contacts, eq(contacts.id, prospects.contactId))
+      .where(
+        and(
+          eq(prospects.workspaceId, workspaceId),
+          inArray(prospects.status, ["added", "dismissed"]),
+        ),
+      )
+      .orderBy(desc(sql`coalesce(${prospects.reviewedAt}, ${prospects.updatedAt})`))
+      .limit(HISTORY_LIMIT),
+  ) as Promise<Parameters<typeof buildModel>[0]>;
+}
+
+/**
+ * What the finder learned from your reviews: a fit score per prospect to
+ * review, and advice on the saved searches.
+ */
+export async function getProspectLearning(
+  toScore: ProspectListItem[],
+  searches: Awaited<ReturnType<typeof listProspectSearches>>,
+) {
+  const history = await loadReviewHistory();
+  const model = buildModel(history);
+  const searchNames = new Map(searches.map((s) => [s.id, s.name]));
+
+  const fits = new Map<string, Fit>();
+  for (const { prospect } of toScore) {
+    const fit = scoreProspect(model, prospect, searchNames, DISMISS_REASON_LABELS);
+    if (fit) fits.set(prospect.id, fit);
+  }
+
+  const reasonCounts: Partial<Record<keyof typeof DISMISS_REASON_LABELS, number>> = {};
+  for (const r of history) {
+    if (r.status !== "dismissed" || !r.dismissReason) continue;
+    const k = r.dismissReason as keyof typeof DISMISS_REASON_LABELS;
+    reasonCounts[k] = (reasonCounts[k] ?? 0) + 1;
+  }
+
+  return {
+    ready: model.ready,
+    reviewed: history.length,
+    fits,
+    reasonCounts,
+    ...suggestImprovements(history, searches),
+  };
+}
+
+export type ProspectLearning = Awaited<ReturnType<typeof getProspectLearning>>;

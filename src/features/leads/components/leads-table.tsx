@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
   Table,
   TableBody,
@@ -9,6 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { LeadDetailsSheet } from "@/features/leads/components/lead-details-sheet";
 import { LeadActionsMenu } from "@/features/leads/components/lead-actions-menu";
 import { LeadStatusBadge } from "@/features/leads/components/lead-status-badge";
 import type { LeadListItem } from "@/features/leads/queries";
@@ -21,6 +23,9 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
 });
 
 export function LeadsTable({ rows }: { rows: LeadListItem[] }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openLead = rows.find((r) => r.contact.id === openId) ?? null;
+
   return (
     <div className="rounded-lg border">
       <Table>
@@ -41,12 +46,13 @@ export function LeadsTable({ rows }: { rows: LeadListItem[] }) {
             return (
               <TableRow key={c.id}>
                 <TableCell className="font-medium">
-                  <Link
-                    href={`/contacts/${c.id}`}
-                    className="hover:underline"
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(c.id)}
+                    className="text-left hover:underline"
                   >
                     {name}
-                  </Link>
+                  </button>
                 </TableCell>
                 <TableCell>
                   {c.leadStatus && (
@@ -95,6 +101,12 @@ export function LeadsTable({ rows }: { rows: LeadListItem[] }) {
           })}
         </TableBody>
       </Table>
+      <LeadDetailsSheet
+        lead={openLead}
+        onOpenChange={(open) => {
+          if (!open) setOpenId(null);
+        }}
+      />
     </div>
   );
 }

@@ -3,7 +3,10 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { pipelineStages, pipelines } from "@/lib/db/schema";
-import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import {
+  ActionError,
+  adminActionClient,
+} from "@/lib/safe-action";
 import {
   createPipelineSchema,
   createStageSchema,
@@ -13,7 +16,7 @@ import {
   updateStageSchema,
 } from "./schemas";
 
-export const createPipelineAction = workspaceActionClient
+export const createPipelineAction = adminActionClient
   .inputSchema(createPipelineSchema)
   .action(async ({ parsedInput, ctx }) => {
     if (parsedInput.isDefault) {
@@ -39,7 +42,7 @@ export const createPipelineAction = workspaceActionClient
     return { id: row.id };
   });
 
-export const updatePipelineAction = workspaceActionClient
+export const updatePipelineAction = adminActionClient
   .inputSchema(updatePipelineSchema)
   .action(async ({ parsedInput, ctx }) => {
     if (parsedInput.isDefault) {
@@ -68,7 +71,7 @@ export const updatePipelineAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const deletePipelineAction = workspaceActionClient
+export const deletePipelineAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     const [target] = await ctx.db
@@ -102,7 +105,7 @@ export const deletePipelineAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const createStageAction = workspaceActionClient
+export const createStageAction = adminActionClient
   .inputSchema(createStageSchema)
   .action(async ({ parsedInput, ctx }) => {
     const [pipe] = await ctx.db
@@ -138,7 +141,7 @@ export const createStageAction = workspaceActionClient
     return { id: row.id };
   });
 
-export const updateStageAction = workspaceActionClient
+export const updateStageAction = adminActionClient
   .inputSchema(updateStageSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db
@@ -162,7 +165,7 @@ export const updateStageAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const deleteStageAction = workspaceActionClient
+export const deleteStageAction = adminActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
     await ctx.db
@@ -179,7 +182,7 @@ export const deleteStageAction = workspaceActionClient
     return { id: parsedInput.id };
   });
 
-export const reorderStagesAction = workspaceActionClient
+export const reorderStagesAction = adminActionClient
   .inputSchema(reorderStagesSchema)
   .action(async ({ parsedInput, ctx }) => {
     for (let i = 0; i < parsedInput.ids.length; i++) {

@@ -1,13 +1,16 @@
 import { Plus, Radar } from "lucide-react";
+import Link from "next/link";
 import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs, type FilterTab } from "@/components/app/filter-tabs";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
+import { LearningPanel } from "@/features/prospects/components/learning-panel";
 import { ProspectsTable } from "@/features/prospects/components/prospects-table";
 import { SearchDialog } from "@/features/prospects/components/search-dialog";
 import { SearchesList } from "@/features/prospects/components/searches-list";
 import {
   countProspectsByStatus,
+  getProspectLearning,
   listProspectSearches,
   listProspects,
 } from "@/features/prospects/queries";
@@ -27,17 +30,31 @@ const STATUS_LABELS: Record<ProspectStatus, string> = {
 export default async function ProspectsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; sort?: string }>;
 }) {
   const params = await searchParams;
   const status: ProspectStatus =
     PROSPECT_STATUSES.find((s) => s === params.status) ?? "new";
+  const sortByNewest = params.sort === "newest";
 
-  const [searches, rows, counts] = await Promise.all([
+  const [searches, listed, counts] = await Promise.all([
     listProspectSearches(),
     listProspects({ status }),
     countProspectsByStatus(),
   ]);
+  const learning = await getProspectLearning(
+    status === "new" ? listed : [],
+    searches,
+  );
+  const fits = Object.fromEntries(learning.fits);
+  // Best fit first, so the review starts with the likeliest leads.
+  const rows =
+    status === "new" && learning.ready && !sortByNewest
+      ? [...listed].sort(
+          (a, b) =>
+            (fits[b.prospect.id]?.score ?? -1) - (fits[a.prospect.id]?.score ?? -1),
+        )
+      : listed;
 
   const configured = {
     google_places: isGooglePlacesConfigured(),
@@ -86,8 +103,31 @@ export default async function ProspectsPage({
           {searches.length > 0 && (
             <SearchesList searches={searches} configured={configured} />
           )}
+          <LearningPanel learning={learning} />
           <div className="flex flex-col gap-3">
-            <FilterTabs items={tabs} active={status} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FilterTabs items={tabs} active={status} />
+              {status === "new" && learning.ready && rows.length > 1 && (
+                <p className="text-muted-foreground text-xs">
+                  Sorted by{" "}
+                  {sortByNewest ? (
+                    <>
+                      newest ·{" "}
+                      <Link href="/leads/prospects" className="underline">
+                        sort by best fit
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      best fit ·{" "}
+                      <Link href="/leads/prospects?sort=newest" className="underline">
+                        sort by newest
+                      </Link>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
             {rows.length === 0 ? (
               <EmptyStateInline
                 title={
@@ -102,7 +142,11 @@ export default async function ProspectsPage({
                 }
               />
             ) : (
-              <ProspectsTable rows={rows} reviewable={status === "new"} />
+              <ProspectsTable
+                rows={rows}
+                reviewable={status === "new"}
+                fits={learning.ready ? fits : undefined}
+              />
             )}
           </div>
         </>

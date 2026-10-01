@@ -10,6 +10,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { FIELD_LABELS, type LeadFormField } from "@/features/lead-forms/schemas";
+import { safeHttpUrl } from "@/lib/safe-url";
 
 type FieldDef = { key: string; label: string; required: boolean };
 
@@ -29,6 +30,7 @@ export function LeadFormRenderer({
   successMessage: string;
   redirectUrl: string | null;
 }) {
+  const redirectTo = safeHttpUrl(redirectUrl);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +59,9 @@ export function LeadFormRenderer({
         throw new Error(data.error ?? `Submission failed (${res.status})`);
       }
       setSubmitted(true);
-      if (redirectUrl) {
+      if (redirectTo) {
         setTimeout(() => {
-          window.location.href = redirectUrl;
+          window.location.assign(redirectTo);
         }, 800);
       }
     } catch (err) {
@@ -75,7 +77,7 @@ export function LeadFormRenderer({
         <p className="text-emerald-700 dark:text-emerald-400 font-medium">
           {successMessage}
         </p>
-        {redirectUrl && (
+        {redirectTo && (
           <p className="text-muted-foreground text-xs">Redirecting…</p>
         )}
       </div>

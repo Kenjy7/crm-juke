@@ -9,6 +9,7 @@ import {
   sequenceSteps,
   sequences,
 } from "@/lib/db/schema";
+import type { Tx } from "@/lib/db";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { selectSegmentMembers } from "@/features/segments/queries";
 import { parseRules } from "@/features/segments/schemas";
@@ -23,6 +24,71 @@ import {
   updateSequenceSchema,
   updateStepSchema,
 } from "./schemas";
+
+// A sequence sends from its sender's own mailbox, so only the sender may
+// change what goes out or start sending ("sender"). Stopping or removing
+// it is also open to owners/admins ("manage"). Legacy sequences without a
+// sender can be edited by anyone and are claimed by the editor.
+type SequenceCtx = {
+  db: Tx;
+  userId: string;
+  workspaceId: string;
+  role: string;
+};
+
+async function guardSequence(
+  ctx: SequenceCtx,
+  sequenceId: string,
+  mode: "sender" | "manage",
+) {
+  const [row] = await ctx.db
+    .select({ senderUserId: sequences.senderUserId })
+    .from(sequences)
+    .where(
+      and(eq(sequences.id, sequenceId), eq(sequences.workspaceId, ctx.workspaceId)),
+    )
+    .limit(1);
+  if (!row) throw new ActionError("Sequence not found");
+
+  const isSender = row.senderUserId === null || row.senderUserId === ctx.userId;
+  const isAdmin = ctx.role === "owner" || ctx.role === "admin";
+  if (isSender || (mode === "manage" && isAdmin)) return;
+  throw new ActionError(
+    mode === "sender"
+      ? "This sequence sends from a colleague's mailbox — only they can change or start it"
+      : "Only the sender or an admin can do this",
+  );
+}
+
+async function sequenceIdForStep(ctx: SequenceCtx, stepId: string) {
+  const [row] = await ctx.db
+    .select({ sequenceId: sequenceSteps.sequenceId })
+    .from(sequenceSteps)
+    .where(
+      and(
+        eq(sequenceSteps.id, stepId),
+        eq(sequenceSteps.workspaceId, ctx.workspaceId),
+      ),
+    )
+    .limit(1);
+  if (!row) throw new ActionError("Step not found");
+  return row.sequenceId;
+}
+
+async function sequenceIdForEnrollment(ctx: SequenceCtx, enrollmentId: string) {
+  const [row] = await ctx.db
+    .select({ sequenceId: sequenceEnrollments.sequenceId })
+    .from(sequenceEnrollments)
+    .where(
+      and(
+        eq(sequenceEnrollments.id, enrollmentId),
+        eq(sequenceEnrollments.workspaceId, ctx.workspaceId),
+      ),
+    )
+    .limit(1);
+  if (!row) throw new ActionError("Enrollment not found");
+  return row.sequenceId;
+}
 
 function addDays(from: Date, days: number): Date {
   const next = new Date(from);
@@ -57,6 +123,7 @@ export const createSequenceAction = workspaceActionClient
 export const updateSequenceAction = workspaceActionClient
   .inputSchema(updateSequenceSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, parsedInput.id, "sender");
     await ctx.db
       .update(sequences)
       .set({
@@ -67,6 +134,8 @@ export const updateSequenceAction = workspaceActionClient
         enabled: parsedInput.enabled,
         stopOnReply: parsedInput.stopOnReply,
         stopOnDealWon: parsedInput.stopOnDealWon,
+        // Legacy sequences without a sender are claimed by their editor.
+        senderUserId: sql`coalesce(${sequences.senderUserId}, ${ctx.userId}::uuid)`,
       })
       .where(
         and(
@@ -94,6 +163,8 @@ export const toggleSequenceAction = workspaceActionClient
       )
       .limit(1);
     if (!current) throw new ActionError("Sequence not found");
+    // Turning a sequence on starts sending as its sender; off is a stop.
+    await guardSequence(ctx, parsedInput.id, current.enabled ? "manage" : "sender");
 
     await ctx.db
       .update(sequences)
@@ -108,6 +179,7 @@ export const toggleSequenceAction = workspaceActionClient
 export const deleteSequenceAction = workspaceActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, parsedInput.id, "manage");
     await ctx.db
       .delete(sequences)
       .where(
@@ -123,6 +195,7 @@ export const deleteSequenceAction = workspaceActionClient
 export const addStepAction = workspaceActionClient
   .inputSchema(stepFormSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, parsedInput.sequenceId, "sender");
     const [sequence] = await ctx.db
       .select({ id: sequences.id })
       .from(sequences)
@@ -158,6 +231,7 @@ export const addStepAction = workspaceActionClient
 export const updateStepAction = workspaceActionClient
   .inputSchema(updateStepSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, await sequenceIdForStep(ctx, parsedInput.id), "sender");
     await ctx.db
       .update(sequenceSteps)
       .set({
@@ -179,6 +253,7 @@ export const updateStepAction = workspaceActionClient
 export const deleteStepAction = workspaceActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, await sequenceIdForStep(ctx, parsedInput.id), "sender");
     const [step] = await ctx.db
       .select({ sequenceId: sequenceSteps.sequenceId })
       .from(sequenceSteps)
@@ -216,6 +291,7 @@ export const deleteStepAction = workspaceActionClient
 export const moveStepAction = workspaceActionClient
   .inputSchema(moveStepSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, await sequenceIdForStep(ctx, parsedInput.id), "sender");
     const [step] = await ctx.db
       .select()
       .from(sequenceSteps)
@@ -258,6 +334,7 @@ export const moveStepAction = workspaceActionClient
 export const enrollContactsAction = workspaceActionClient
   .inputSchema(enrollSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, parsedInput.sequenceId, "sender");
     const [first] = await ctx.db
       .select({ waitDays: sequenceSteps.waitDays })
       .from(sequenceSteps)
@@ -312,6 +389,7 @@ export const enrollContactsAction = workspaceActionClient
 export const enrollSegmentAction = workspaceActionClient
   .inputSchema(enrollSegmentSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, parsedInput.sequenceId, "sender");
     const [sequence] = await ctx.db
       .select()
       .from(sequences)
@@ -379,6 +457,11 @@ export const enrollSegmentAction = workspaceActionClient
 export const stopEnrollmentAction = workspaceActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(
+      ctx,
+      await sequenceIdForEnrollment(ctx, parsedInput.id),
+      "manage",
+    );
     const [row] = await ctx.db
       .update(sequenceEnrollments)
       .set({ status: "stopped", stopReason: "manual", nextRunAt: null })
@@ -398,6 +481,7 @@ export const stopEnrollmentAction = workspaceActionClient
 export const runSequenceNowAction = workspaceActionClient
   .inputSchema(idSchema)
   .action(async ({ parsedInput, ctx }) => {
+    await guardSequence(ctx, parsedInput.id, "sender");
     const [sequence] = await ctx.db
       .select({ id: sequences.id })
       .from(sequences)
