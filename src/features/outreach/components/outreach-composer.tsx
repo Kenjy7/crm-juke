@@ -3,13 +3,16 @@
 import {
   Ban,
   Check,
+  Clock,
   Loader2,
   MailCheck,
+  MailX,
   RefreshCw,
   RotateCcw,
   Save,
   Send,
   Sparkles,
+  Undo2,
   Trash2,
   X,
 } from "lucide-react";
@@ -23,11 +26,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   analyzeProspectAction,
+  approveOutreachAction,
   discardDraftAction,
+  markBouncedAction,
   researchProspectAction,
   saveDraftAction,
-  sendOutreachAction,
   setOutreachOutcomeAction,
+  unqueueOutreachAction,
   writeDraftAction,
   writeFollowUpAction,
 } from "@/features/outreach/actions";
@@ -138,6 +143,10 @@ export type ComposerState = {
   body: string | null;
   emailOptions: string[];
   canSend: boolean;
+  /** Why the last approved mail didn't go out (a send check or a send error). */
+  lastError: string | null;
+  /** When the queued mail is expected to go out, in words. */
+  queueNote: string | null;
 };
 
 export function OutreachComposer({ state }: { state: ComposerState }) {
@@ -189,11 +198,11 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
       writeDraftAction({ prospectId, contactName: contactName.trim() || null, salutation }),
     );
 
-  const send = () =>
+  const approve = () =>
     act(
-      "send",
+      "approve",
       () =>
-        sendOutreachAction({
+        approveOutreachAction({
           prospectId,
           contactName: contactName || null,
           recipientEmail: to,
@@ -201,13 +210,13 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
           subject,
           body,
         }),
-      "Mail sent",
+      "Approved: it goes out in the next send slot",
     );
 
   const outcome = (o: "replied" | "opted_out" | "skipped" | "reopen", msg: string) =>
     act(o, () => setOutreachOutcomeAction({ prospectId, outcome: o }), msg);
 
-  const closed = ["replied", "opted_out", "no_reply"].includes(state.status);
+  const closed = ["replied", "opted_out", "no_reply", "blocked"].includes(state.status);
   const isFollowUp = state.firstSent;
 
   return (
@@ -268,6 +277,46 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
             </Button>
           )}
         </Notice>
+      )}
+
+      {state.status === "queued" && (
+        <Notice tone="sky">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Clock className="size-4" />
+            Approved, waiting in the send queue
+          </span>
+          <span className="text-muted-foreground">
+            {state.queueNote ??
+              "It goes out on a workday between 8:30 and 17:00, a few minutes after the previous one, once every check passes."}
+          </span>
+          <div className="bg-background mt-2 rounded-md border px-3 py-2">
+            <div className="text-xs">
+              <span className="text-muted-foreground">To</span> {state.recipientEmail}
+            </div>
+            <div className="text-sm font-medium">{state.subject}</div>
+            <p className="text-muted-foreground mt-1 line-clamp-6 text-sm whitespace-pre-line">{state.body}</p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2 w-fit"
+            disabled={!!busy}
+            onClick={() => act("unqueue", () => unqueueOutreachAction({ prospectId }), "Back to draft")}
+          >
+            {busy === "unqueue" ? <Loader2 className="size-4 animate-spin" /> : <Undo2 className="size-4" />}
+            Back to draft
+          </Button>
+        </Notice>
+      )}
+
+      {state.status === "blocked" && (
+        <Notice tone="amber">
+          Not sent: {state.lastError ?? "a send check stopped this mail."} The sequence is stopped.
+        </Notice>
+      )}
+
+      {hasDraft && state.lastError && (
+        <Notice tone="amber">The last attempt didn&apos;t go out: {state.lastError}</Notice>
       )}
 
       {state.status === "replied" && <Notice tone="emerald">They answered. Follow-ups are stopped; continue from the lead.</Notice>}
@@ -373,14 +422,15 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
               onChange={(e) => setBody(e.target.value)}
             />
             <p className="text-muted-foreground text-xs">
-              A starting point: make it sound like you before sending. It goes out from your own mailbox.
+              A starting point: make it sound like you before approving. Approved mails go out from your own
+              mailbox on workdays between 8:30 and 17:00, a few minutes apart, with an unsubscribe link added.
             </p>
           </Field>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button disabled={!!busy || !state.canSend || !to || !subject || !body} onClick={send}>
-              {busy === "send" ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-              Approve and send
+            <Button disabled={!!busy || !state.canSend || !to || !subject || !body} onClick={approve}>
+              {busy === "approve" ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              Approve
             </Button>
             <Button variant="outline" disabled={!!busy || !dirty} onClick={save}>
               <Save className="size-4" />
@@ -418,13 +468,24 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
             Asked to stop
           </Button>
         )}
+        {state.firstSent && !closed && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!!busy}
+            onClick={() => act("bounced", () => markBouncedAction({ prospectId }), "Marked as bounced; never mailed again")}
+          >
+            <MailX className="size-4" />
+            Bounced
+          </Button>
+        )}
         {!state.firstSent && state.status !== "skipped" && (
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => outcome("skipped", "Moved to closed")}>
             <X className="size-4" />
             Not a fit
           </Button>
         )}
-        {(state.status === "skipped" || state.status === "replied" || state.status === "no_reply") && (
+        {["skipped", "replied", "no_reply", "blocked"].includes(state.status) && (
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => outcome("reopen", "Reopened")}>
             <RotateCcw className="size-4" />
             Reopen

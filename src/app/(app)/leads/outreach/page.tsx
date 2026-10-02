@@ -1,4 +1,4 @@
-import { Radar, Send } from "lucide-react";
+import { Ban, Clock, Radar, Send } from "lucide-react";
 import Link from "next/link";
 import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs, type FilterTab } from "@/components/app/filter-tabs";
@@ -16,6 +16,7 @@ import { ScoreBadge } from "@/features/outreach/components/score-badge";
 import { MAX_FOLLOW_UPS } from "@/features/outreach/follow-up";
 import {
   countOutreachByTab,
+  getQueueStatus,
   listOutreach,
   OUTREACH_TAB_LABELS,
   OUTREACH_TABS,
@@ -31,6 +32,7 @@ const dateFormatter = new Intl.DateTimeFormat("nl-BE", { day: "2-digit", month: 
 
 const TAB_EMPTY: Record<OutreachTab, string> = {
   to_send: "No drafts waiting for your approval.",
+  queued: "No approved mails waiting to go out.",
   follow_up: "No follow-ups due today.",
   researched: "Nothing researched without a draft.",
   waiting: "No mails waiting for an answer.",
@@ -45,7 +47,7 @@ export default async function OutreachPage({
 }) {
   const params = await searchParams;
   const tab: OutreachTab = OUTREACH_TABS.find((t) => t === params.tab) ?? "to_send";
-  const [rows, counts] = await Promise.all([listOutreach(tab), countOutreachByTab()]);
+  const [rows, counts, queue] = await Promise.all([listOutreach(tab), countOutreachByTab(), getQueueStatus()]);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
   const tabs: FilterTab[] = OUTREACH_TABS.map((t) => ({
@@ -55,11 +57,17 @@ export default async function OutreachPage({
     count: counts[t],
   }));
 
-  const prospectsButton = (
-    <Button variant="outline" size="sm" render={<Link href="/leads/prospects" />}>
-      <Radar className="size-4" />
-      Prospects
-    </Button>
+  const headerActions = (
+    <>
+      <Button variant="outline" size="sm" render={<Link href="/leads/outreach/exclusions" />}>
+        <Ban className="size-4" />
+        Exclusions
+      </Button>
+      <Button variant="outline" size="sm" render={<Link href="/leads/prospects" />}>
+        <Radar className="size-4" />
+        Prospects
+      </Button>
+    </>
   );
 
   return (
@@ -67,8 +75,8 @@ export default async function OutreachPage({
       <PageHeader
         eyebrow="Leads"
         title="Outreach"
-        description="Research a prospect, let the AI find the angle, approve the mail. Follow-ups stop as soon as someone answers."
-        actions={prospectsButton}
+        description="Research a prospect, let the AI find the angle, approve the mail. Nothing goes out without your approval, and follow-ups stop as soon as someone answers."
+        actions={headerActions}
       />
 
       {total === 0 ? (
@@ -86,6 +94,12 @@ export default async function OutreachPage({
       ) : (
         <div className="flex flex-col gap-3">
           <FilterTabs items={tabs} active={tab} />
+          {(tab === "queued" || tab === "to_send") && (
+            <p className="text-muted-foreground inline-flex items-center gap-1.5 text-sm">
+              <Clock className="size-4" />
+              {queue.note} Mails go out on workdays between 8:30 and 17:00, 2 to 8 minutes apart.
+            </p>
+          )}
           {rows.length === 0 ? (
             <EmptyStateInline title={TAB_EMPTY[tab]} />
           ) : (
@@ -142,6 +156,9 @@ function StatusCell({ row }: { row: Awaited<ReturnType<typeof listOutreach>>[num
   const label = OUTREACH_STATUS_LABELS[row.status];
   if (row.status === "draft_ready") {
     return <>{row.step === 0 ? "First mail" : `Follow-up ${row.step}`} to approve</>;
+  }
+  if (row.status === "queued") {
+    return <>{row.step === 0 ? "First mail" : `Follow-up ${row.step}`} queued</>;
   }
   if (row.status === "sent" && row.lastSentAt) {
     const due = row.nextActionAt && row.step <= MAX_FOLLOW_UPS ? row.nextActionAt : null;

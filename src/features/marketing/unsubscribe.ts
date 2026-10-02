@@ -1,11 +1,13 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   campaignRecipients,
   campaigns,
   contacts,
+  outreach,
+  outreachMessages,
   sequenceEnrollments,
 } from "@/lib/db/schema";
 
@@ -77,6 +79,31 @@ export async function applyUnsubscribe(
         and(
           eq(sequenceEnrollments.contactId, contact.id),
           eq(sequenceEnrollments.status, "active"),
+        ),
+      );
+  }
+
+  // Outreach: stop the sequence and drop whatever is still in the send
+  // queue (the send job's checks would block it anyway).
+  const stopped = await db
+    .update(outreach)
+    .set({
+      status: "opted_out",
+      sequenceStatus: "stopped",
+      optedOutAt: now,
+      nextActionAt: null,
+      nextActionType: null,
+    })
+    .where(and(eq(outreach.contactId, contact.id), ne(outreach.status, "opted_out")))
+    .returning({ id: outreach.id });
+  if (stopped.length > 0) {
+    await db
+      .update(outreachMessages)
+      .set({ status: "failed", error: "They unsubscribed before it went out." })
+      .where(
+        and(
+          inArray(outreachMessages.outreachId, stopped.map((o) => o.id)),
+          eq(outreachMessages.status, "approved"),
         ),
       );
   }

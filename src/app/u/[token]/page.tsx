@@ -20,10 +20,11 @@ export default async function UnsubscribePage({
   searchParams,
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ r?: string }>;
+  searchParams: Promise<{ r?: string; l?: string }>;
 }) {
   const { token } = await params;
-  const { r } = await searchParams;
+  const { r, l } = await searchParams;
+  const lang = l === "nl" ? "nl" : "en";
 
   const contact = await findContactByUnsubscribeToken(token);
   if (!contact) notFound();
@@ -39,9 +40,9 @@ export default async function UnsubscribePage({
       <div className="mx-auto max-w-md px-4">
         <Card>
           <CardHeader>
-            <CardTitle>Email preferences</CardTitle>
+            <CardTitle>{lang === "nl" ? "Afmelden" : "Email preferences"}</CardTitle>
             <CardDescription>
-              Manage what we send you.
+              {lang === "nl" ? "Beheer welke mails je van ons krijgt." : "Manage what we send you."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -50,6 +51,7 @@ export default async function UnsubscribePage({
               recipientId={recipientId}
               email={contact.email}
               alreadyOptedOut={contact.optOutAt !== null}
+              lang={lang}
             />
           </CardContent>
         </Card>

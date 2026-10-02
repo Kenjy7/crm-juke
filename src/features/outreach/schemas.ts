@@ -3,11 +3,13 @@ import { z } from "zod";
 export const OUTREACH_STATUSES = [
   "enriched",
   "draft_ready",
+  "queued",
   "sent",
   "replied",
   "skipped",
   "no_reply",
   "opted_out",
+  "blocked",
 ] as const;
 export type OutreachStatus = (typeof OUTREACH_STATUSES)[number];
 
@@ -38,11 +40,13 @@ export const NEXT_ACTION_LABELS: Record<NextActionType, string> = {
 export const OUTREACH_STATUS_LABELS: Record<OutreachStatus, string> = {
   enriched: "Researched",
   draft_ready: "Draft ready",
+  queued: "Approved, in the send queue",
   sent: "Sent",
   replied: "Replied",
   skipped: "Not a fit",
   no_reply: "No reply",
   opted_out: "Opted out",
+  blocked: "Stopped by a send check",
 };
 
 // Below this score the AI advises not to mail. You can still write one.
@@ -217,4 +221,30 @@ export const sendSchema = prospectIdSchema.extend({
   salutation: z.enum(["u", "jullie"]),
   subject: z.string().trim().min(1, "Subject is required").max(200),
   body: z.string().trim().min(1, "Body is required").max(10_000),
+});
+
+// --- Exclusion list and send settings ---------------------------------------
+
+const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+
+/** A full address, or a domain (with or without a leading @). */
+export const exclusionSchema = z.object({
+  value: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => v.replace(/^@/, ""))
+    .refine(
+      (v) => (v.includes("@") ? z.email().safeParse(v).success : DOMAIN.test(v)),
+      "Enter an email address or a domain like example.be",
+    ),
+  reason: z.enum(["manual", "bounce"]).default("manual"),
+  note: z.string().trim().max(200).optional(),
+});
+export type ExclusionValues = z.input<typeof exclusionSchema>;
+
+export const exclusionIdSchema = z.object({ id: z.uuid() });
+
+export const dailyLimitSchema = z.object({
+  dailyLimit: z.coerce.number().int().min(1, "At least 1").max(50, "At most 50"),
 });

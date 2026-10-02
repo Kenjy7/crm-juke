@@ -2,14 +2,17 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
 import { requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { outreach, prospects } from "@/lib/db/schema";
+import { outreach, outreachExclusions, prospects } from "@/lib/db/schema";
+import { brusselsInstant, brusselsParts, isWorkday, nextSendTime, WINDOW_START_MINUTES } from "./calendar";
 import { followUpDue, MAX_FOLLOW_UPS, refreshOutreach } from "./follow-up";
 import { listMessages } from "./messages";
+import { countSentToday, loadSendSettings } from "./queue";
 import type { Analysis, Enrichment } from "./schemas";
 
 // Tabs of the outreach queue, in working order.
 export const OUTREACH_TABS = [
   "to_send",
+  "queued",
   "follow_up",
   "researched",
   "waiting",
@@ -20,6 +23,7 @@ export type OutreachTab = (typeof OUTREACH_TABS)[number];
 
 export const OUTREACH_TAB_LABELS: Record<OutreachTab, string> = {
   to_send: "To approve",
+  queued: "In send queue",
   follow_up: "Follow-up due",
   researched: "Researched",
   waiting: "Waiting for reply",
@@ -31,6 +35,8 @@ function tabFilter(tab: OutreachTab, now: Date): SQL | undefined {
   switch (tab) {
     case "to_send":
       return eq(outreach.status, "draft_ready");
+    case "queued":
+      return eq(outreach.status, "queued");
     case "follow_up":
       return followUpDue(now);
     case "researched":
@@ -43,7 +49,7 @@ function tabFilter(tab: OutreachTab, now: Date): SQL | undefined {
     case "replied":
       return eq(outreach.status, "replied");
     case "closed":
-      return inArray(outreach.status, ["skipped", "no_reply", "opted_out"]);
+      return inArray(outreach.status, ["skipped", "no_reply", "opted_out", "blocked"]);
   }
 }
 
@@ -77,7 +83,9 @@ export async function listOutreach(tab: OutreachTab) {
       .orderBy(
         ...(tab === "follow_up"
           ? [asc(outreach.nextActionAt)]
-          : tab === "to_send" || tab === "researched"
+          : tab === "queued"
+            ? [asc(outreach.updatedAt)]
+            : tab === "to_send" || tab === "researched"
             ? [desc(outreach.score), desc(outreach.updatedAt)]
             : [desc(outreach.updatedAt)]),
       )
@@ -165,4 +173,61 @@ export type OutreachDetail = NonNullable<Awaited<ReturnType<typeof getOutreach>>
 export async function listLeadMessages(contactId: string) {
   const { userId, workspaceId } = await requireWorkspace();
   return withRLS(userId, (tx) => listMessages(tx, workspaceId, { contactId }));
+}
+
+const slotFormatter = new Intl.DateTimeFormat("nl-BE", {
+  timeZone: "Europe/Brussels",
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** The first send slot on a workday after today (for a full daily limit). */
+function firstSlotAfterToday(now: Date) {
+  const p = brusselsParts(now);
+  let d = { year: p.year, month: p.month, day: p.day };
+  do {
+    const u = new Date(Date.UTC(d.year, d.month - 1, d.day + 1));
+    d = { year: u.getUTCFullYear(), month: u.getUTCMonth() + 1, day: u.getUTCDate() };
+  } while (!isWorkday(d));
+  return brusselsInstant(d, WINDOW_START_MINUTES);
+}
+
+/** Where the send queue stands: today's count and the next send slot. */
+export async function getQueueStatus() {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, async (tx) => {
+    const now = new Date();
+    const [settings, sentToday] = await Promise.all([
+      loadSendSettings(tx, workspaceId),
+      countSentToday(tx, workspaceId, now),
+    ]);
+    const full = sentToday >= settings.dailyLimit;
+    let next = full ? firstSlotAfterToday(now) : nextSendTime(now);
+    if (!full && settings.nextSendAt && settings.nextSendAt > next) next = nextSendTime(settings.nextSendAt);
+    return {
+      dailyLimit: settings.dailyLimit,
+      sentToday,
+      full,
+      nextSlot: next,
+      note: `${sentToday}/${settings.dailyLimit} sent today${full ? " (limit reached)" : ""}. Next send slot: ${
+        next <= now ? "now" : slotFormatter.format(next)
+      }.`,
+    };
+  });
+}
+
+export type QueueStatus = Awaited<ReturnType<typeof getQueueStatus>>;
+
+export async function listExclusions() {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, (tx) =>
+    tx
+      .select()
+      .from(outreachExclusions)
+      .where(eq(outreachExclusions.workspaceId, workspaceId))
+      .orderBy(desc(outreachExclusions.createdAt)),
+  );
 }

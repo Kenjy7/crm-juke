@@ -1,37 +1,40 @@
 "use server";
 
-import { and, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { logActivity } from "@/lib/activity";
 import { completeJson } from "@/lib/ai/openai";
-import { companies, contacts, emailMessages, outreach, prospects } from "@/lib/db/schema";
+import {
+  companies,
+  contacts,
+  outreach,
+  outreachExclusions,
+  outreachMessages,
+  outreachSettings,
+  prospects,
+} from "@/lib/db/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
-import { canSendEmail, sendAsUser } from "@/features/mail-accounts/send";
+import { canSendEmail } from "@/features/mail-accounts/send";
 import { createLeadFromProspect } from "@/features/prospects/convert";
 import { AnalysisFormatError, analyzeOutreach } from "./analyze";
 import { enrichProspect, firstNameFromEmail, suggestRecipient } from "./enrich";
 import {
-  DAILY_SEND_LIMIT,
+  composeFollowUp,
   findReply,
+  FollowUpFormatError,
   markReplied,
   MAX_FOLLOW_UPS,
-  nextFollowUpAfter,
 } from "./follow-up";
-import { recordSentMail } from "./messages";
+import { draftSystem, draftUser, tidy, withFooter } from "./prompts";
+import { decideFor } from "./queue";
+import { SEND_CHECK_LABELS } from "./send-rules";
 import {
-  draftSystem,
-  draftUser,
-  followUpSystem,
-  followUpUser,
-  tidy,
-  withFooter,
-} from "./prompts";
-import {
+  dailyLimitSchema,
   draftOptionsSchema,
   draftSchema,
-  followUpSchema,
+  exclusionIdSchema,
+  exclusionSchema,
   prospectIdSchema,
   saveDraftSchema,
   sendSchema,
@@ -239,21 +242,14 @@ export const writeFollowUpAction = workspaceActionClient
     }
     await aiBudget(ctx);
 
-    const raw = await completeJson({
-      system: followUpSystem(o.step),
-      user: followUpUser((o.analysis ?? {}) as Analysis, o.firstBody),
-      maxTokens: 500,
-      temperature: 0.3,
+    const draft = await composeFollowUp(o).catch((e: unknown) => {
+      if (e instanceof FollowUpFormatError) throw new ActionError(e.message);
+      throw e;
     });
-    const draft = parseJson(raw, followUpSchema);
 
     await ctx.db
       .update(outreach)
-      .set({
-        status: "draft_ready",
-        subject: o.firstSubject ? `Re: ${o.firstSubject.replace(/^re:\s*/i, "")}` : "Opvolging",
-        body: withFooter(tidy(draft.body)),
-      })
+      .set({ status: "draft_ready", subject: draft.subject, body: draft.body })
       .where(eq(outreach.id, o.id));
     revalidate(p.id);
     return { ok: true };
@@ -279,15 +275,17 @@ export const saveDraftAction = workspaceActionClient
   });
 
 /**
- * Sends the approved draft from your own mailbox. The first send turns the
- * prospect into a lead (if it wasn't one yet) so replies land on it.
+ * Approves the draft: it goes into the send queue and the send job mails it
+ * from your own mailbox inside the send window, after the six checks. The
+ * first approval turns the prospect into a lead (if it wasn't one yet) so
+ * replies land on it.
  */
-export const sendOutreachAction = workspaceActionClient
+export const approveOutreachAction = workspaceActionClient
   .inputSchema(sendSchema)
   .action(async ({ parsedInput, ctx }) => {
     const p = await loadProspect(ctx, parsedInput.prospectId);
     const o = await loadOutreach(ctx, p.id);
-    if (!o || o.status !== "draft_ready") throw new ActionError("There is no draft to send.");
+    if (!o || o.status !== "draft_ready") throw new ActionError("There is no draft to approve.");
     const to = parsedInput.recipientEmail.toLowerCase();
 
     const sender = { userId: ctx.userId, workspaceId: ctx.workspaceId };
@@ -295,69 +293,15 @@ export const sendOutreachAction = workspaceActionClient
       throw new ActionError("Email is not set up. Connect your mailbox in Settings → Email.");
     }
 
-    // Never write to someone who asked us to stop, or twice to one inbox.
-    const [optedOut] = await ctx.db
-      .select({ id: contacts.id })
-      .from(contacts)
-      .where(
-        and(
-          eq(contacts.workspaceId, ctx.workspaceId),
-          eq(sql`lower(${contacts.email})`, to),
-          isNotNull(contacts.marketingOptOutAt),
-        ),
-      )
-      .limit(1);
-    const [otherOutreach] = await ctx.db
-      .select({ status: outreach.status, prospectId: outreach.prospectId })
-      .from(outreach)
-      .where(
-        and(
-          eq(outreach.workspaceId, ctx.workspaceId),
-          eq(outreach.recipientEmail, to),
-          ne(outreach.id, o.id),
-          isNotNull(outreach.firstSentAt),
-        ),
-      )
-      .limit(1);
-    if (optedOut || otherOutreach?.status === "opted_out") {
-      throw new ActionError(`${to} asked not to be mailed anymore.`);
-    }
-    if (otherOutreach) {
-      throw new ActionError(`${to} already got an outreach mail for another prospect.`);
-    }
-
-    if (o.step > 0) {
-      const reply = await findReply(ctx.db, o);
-      if (reply) {
-        await markReplied(ctx.db, o, reply);
-        revalidate(p.id);
-        throw new ActionError("They replied in the meantime. The follow-up was not sent.");
-      }
-    }
-
-    const dayStart = new Date();
-    dayStart.setHours(0, 0, 0, 0);
-    const [{ sentToday } = { sentToday: 0 }] = await ctx.db
-      .select({ sentToday: sql<number>`count(*)::int` })
-      .from(outreach)
-      .where(and(eq(outreach.workspaceId, ctx.workspaceId), gte(outreach.lastSentAt, dayStart)));
-    if (sentToday >= DAILY_SEND_LIMIT) {
-      throw new ActionError(
-        `Already ${sentToday} outreach mails today. Send the rest tomorrow to protect your mail reputation.`,
-      );
-    }
-
     // The lead the mail belongs to.
     let contactId = o.contactId ?? p.contactId;
-    let companyId = p.companyId;
     if (!contactId) {
       const created = await createLeadFromProspect(ctx.db, p, ctx.userId);
       if (!created) throw new ActionError("Could not create the lead.");
       contactId = created.contactId;
-      companyId = created.companyId;
     }
     const [lead] = await ctx.db
-      .select({ email: contacts.email, leadStatus: contacts.leadStatus })
+      .select({ email: contacts.email })
       .from(contacts)
       .where(and(eq(contacts.id, contactId), isNull(contacts.deletedAt)))
       .limit(1);
@@ -365,97 +309,80 @@ export const sendOutreachAction = workspaceActionClient
       await ctx.db.update(contacts).set({ email: to }).where(eq(contacts.id, contactId));
     }
 
-    const result = await sendAsUser(sender, {
-      to,
-      subject: parsedInput.subject,
-      text: parsedInput.body,
-    }).catch((e: unknown) => {
-      // The action's transaction rolls back on a throw, so the server log
-      // is where a failed send stays visible.
-      console.error("[outreach] send failed", { outreachId: o.id, to, step: o.step + 1, error: e });
-      throw new ActionError(e instanceof Error ? e.message : "Send failed");
-    });
-
-    const now = new Date();
-    const [mail] = await ctx.db.insert(emailMessages).values({
+    // Run the checks now too, so a mail that can never go out is refused
+    // here instead of failing in the queue later. The daily limit only
+    // delays, so it doesn't stop the approval.
+    const decision = await decideFor(ctx.db, {
+      id: o.id,
       workspaceId: ctx.workspaceId,
-      direction: "outbound",
-      status: "sent",
-      messageId: result.messageId,
-      fromEmail: result.fromEmail,
-      mailAccountId: result.mailAccountId,
-      toEmails: [to],
-      subject: parsedInput.subject,
-      textBody: parsedInput.body,
       contactId,
-      companyId,
-      userId: ctx.userId,
-      threadKey: result.threadKey ?? null,
-    }).returning({ id: emailMessages.id });
+      recipientEmail: to,
+      sequenceStatus: "active",
+      firstSentAt: o.firstSentAt,
+    });
+    if (decision.action === "block") {
+      if (decision.check === "replied") {
+        const reply = await findReply(ctx.db, o);
+        if (reply) await markReplied(ctx.db, o, reply);
+        revalidate(p.id);
+      }
+      throw new ActionError(`Not queued: ${SEND_CHECK_LABELS[decision.check]}`);
+    }
 
-    await recordSentMail(ctx.db, {
+    await ctx.db.insert(outreachMessages).values({
       workspaceId: ctx.workspaceId,
       contactId,
       outreachId: o.id,
-      emailMessageId: mail!.id,
-      messageId: result.messageId ?? null,
+      direction: "out",
+      channel: "email",
+      status: "approved",
       subject: parsedInput.subject,
       body: parsedInput.body,
       step: o.step + 1,
-      sentAt: now,
       userId: ctx.userId,
     });
-    console.info("[outreach] sent", { outreachId: o.id, to, step: o.step + 1 });
-
-    if (lead?.leadStatus === "new") {
-      await ctx.db
-        .update(contacts)
-        .set({ leadStatus: "contacted", leadStatusChangedAt: now })
-        .where(eq(contacts.id, contactId));
-    }
-
-    const first = o.step === 0;
     await ctx.db
       .update(outreach)
       .set({
-        status: "sent",
+        status: "queued",
+        sequenceStatus: "active",
         contactId,
         recipientEmail: to,
         contactName: parsedInput.contactName || null,
         salutation: parsedInput.salutation,
-        step: o.step + 1,
-        lastSentAt: now,
-        sequenceStatus: "active",
-        // After the last follow-up the date stays, so the sequence closes
-        // as "no reply" then, but there's nothing left to do.
-        nextActionAt: nextFollowUpAfter(o.step, now),
-        nextActionType: o.step < MAX_FOLLOW_UPS ? "follow_up" : null,
-        subject: null,
-        body: null,
-        ...(first
-          ? { firstSubject: parsedInput.subject, firstBody: parsedInput.body, firstSentAt: now }
-          : {}),
+        // Kept on the row so "back to draft" can restore it.
+        subject: parsedInput.subject,
+        body: parsedInput.body,
       })
       .where(eq(outreach.id, o.id));
-
-    await logActivity(ctx.db, {
-      workspaceId: ctx.workspaceId,
-      actorId: ctx.userId,
-      verb: "updated",
-      objectType: "contact",
-      objectId: contactId,
-      metadata: {
-        email_subject: parsedInput.subject,
-        email_to: to,
-        outreach: first ? "first_mail" : `follow_up_${o.step}`,
-      },
-    });
+    console.info("[outreach] approved", { outreachId: o.id, to, step: o.step + 1 });
 
     revalidate(p.id);
     revalidatePath(`/contacts/${contactId}`);
     revalidatePath("/leads");
-    revalidatePath("/inbox");
     return { contactId };
+  });
+
+/** Drops approved, unsent mails of this outreach from the queue. */
+async function dequeue(ctx: Ctx, outreachId: string) {
+  await ctx.db
+    .delete(outreachMessages)
+    .where(and(eq(outreachMessages.outreachId, outreachId), eq(outreachMessages.status, "approved")));
+}
+
+/** Takes an approved mail out of the queue, back to an editable draft. */
+export const unqueueOutreachAction = workspaceActionClient
+  .inputSchema(prospectIdSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const o = await loadOutreach(ctx, parsedInput.prospectId);
+    if (!o || o.status !== "queued") throw new ActionError("Nothing is waiting in the queue.");
+    await dequeue(ctx, o.id);
+    await ctx.db
+      .update(outreach)
+      .set({ status: "draft_ready", sequenceStatus: o.firstSentAt ? "active" : "not_started" })
+      .where(and(eq(outreach.id, o.id), eq(outreach.status, "queued")));
+    revalidate(parsedInput.prospectId);
+    return { ok: true };
   });
 
 const outcomeSchema = prospectIdSchema.extend({
@@ -469,6 +396,7 @@ export const setOutreachOutcomeAction = workspaceActionClient
     const o = await loadOutreach(ctx, parsedInput.prospectId);
     if (!o) throw new ActionError("Research the prospect first.");
     const now = new Date();
+    if (parsedInput.outcome !== "reopen") await dequeue(ctx, o.id);
 
     switch (parsedInput.outcome) {
       case "replied":
@@ -530,6 +458,7 @@ export const setOutreachOutcomeAction = workspaceActionClient
         break;
       case "reopen":
         if (o.status === "opted_out") throw new ActionError("They opted out; that can't be undone here.");
+        if (o.status === "queued") throw new ActionError("This one is still in the send queue.");
         await ctx.db
           .update(outreach)
           .set(
@@ -565,5 +494,88 @@ export const discardDraftAction = workspaceActionClient
       })
       .where(eq(outreach.id, o.id));
     revalidate(parsedInput.prospectId);
+    return { ok: true };
+  });
+
+// --- Exclusion list and send settings ---------------------------------------
+
+function revalidateExclusions() {
+  revalidatePath("/leads/outreach/exclusions");
+}
+
+/** Adds an address or a whole domain to the exclusion list. */
+export const addExclusionAction = workspaceActionClient
+  .inputSchema(exclusionSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    await ctx.db
+      .insert(outreachExclusions)
+      .values({
+        workspaceId: ctx.workspaceId,
+        value: parsedInput.value,
+        reason: parsedInput.reason,
+        note: parsedInput.note || null,
+        createdBy: ctx.userId,
+      })
+      .onConflictDoUpdate({
+        target: [outreachExclusions.workspaceId, outreachExclusions.value],
+        set: { reason: parsedInput.reason, note: parsedInput.note || null },
+      });
+    revalidateExclusions();
+    return { ok: true };
+  });
+
+export const removeExclusionAction = workspaceActionClient
+  .inputSchema(exclusionIdSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    await ctx.db
+      .delete(outreachExclusions)
+      .where(and(eq(outreachExclusions.id, parsedInput.id), eq(outreachExclusions.workspaceId, ctx.workspaceId)));
+    revalidateExclusions();
+    return { ok: true };
+  });
+
+export const setDailyLimitAction = workspaceActionClient
+  .inputSchema(dailyLimitSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    await ctx.db
+      .insert(outreachSettings)
+      .values({ workspaceId: ctx.workspaceId, dailyLimit: parsedInput.dailyLimit })
+      .onConflictDoUpdate({
+        target: outreachSettings.workspaceId,
+        set: { dailyLimit: parsedInput.dailyLimit },
+      });
+    revalidateExclusions();
+    revalidatePath("/leads/outreach");
+    return { ok: true };
+  });
+
+/**
+ * The mail bounced: the address goes on the exclusion list as a bounce, so
+ * no outreach ever mails it again, and this sequence stops.
+ */
+export const markBouncedAction = workspaceActionClient
+  .inputSchema(prospectIdSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const o = await loadOutreach(ctx, parsedInput.prospectId);
+    if (!o?.recipientEmail) throw new ActionError("No address to mark.");
+    await ctx.db
+      .insert(outreachExclusions)
+      .values({
+        workspaceId: ctx.workspaceId,
+        value: o.recipientEmail.toLowerCase(),
+        reason: "bounce",
+        createdBy: ctx.userId,
+      })
+      .onConflictDoUpdate({
+        target: [outreachExclusions.workspaceId, outreachExclusions.value],
+        set: { reason: "bounce" },
+      });
+    await dequeue(ctx, o.id);
+    await ctx.db
+      .update(outreach)
+      .set({ status: "blocked", sequenceStatus: "stopped", nextActionAt: null, nextActionType: null })
+      .where(eq(outreach.id, o.id));
+    revalidate(parsedInput.prospectId);
+    revalidateExclusions();
     return { ok: true };
   });

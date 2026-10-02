@@ -3,39 +3,6 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { emailMessages, outreach, outreachMessages } from "@/lib/db/schema";
 
-/** Logs a mail that just went out, next to its email_messages row. */
-export async function recordSentMail(
-  db: Db | Tx,
-  m: {
-    workspaceId: string;
-    contactId: string;
-    outreachId: string;
-    emailMessageId: string;
-    messageId: string | null;
-    subject: string;
-    body: string;
-    step: number;
-    sentAt: Date;
-    userId: string;
-  },
-) {
-  await db.insert(outreachMessages).values({
-    workspaceId: m.workspaceId,
-    contactId: m.contactId,
-    outreachId: m.outreachId,
-    direction: "out",
-    channel: "email",
-    status: "sent",
-    subject: m.subject,
-    body: m.body,
-    messageId: m.messageId,
-    sentAt: m.sentAt,
-    step: m.step,
-    emailMessageId: m.emailMessageId,
-    userId: m.userId,
-  });
-}
-
 /**
  * Logs a reply the mailbox sync already stored. Safe to call more than
  * once for the same mail: the email_messages link is unique.

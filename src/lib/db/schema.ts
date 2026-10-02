@@ -1211,7 +1211,11 @@ export const outreach = pgTable(
     // The lead the mail went to; set when the first mail is sent.
     contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
     status: text()
-      .$type<"enriched" | "skipped" | "draft_ready" | "sent" | "replied" | "opted_out" | "no_reply">()
+      // queued: approved, waiting for the send job. blocked: a send check
+      // took it out of the queue (the reason is on the outreach_messages row).
+      .$type<
+        "enriched" | "skipped" | "draft_ready" | "queued" | "sent" | "replied" | "opted_out" | "no_reply" | "blocked"
+      >()
       .notNull()
       .default("enriched"),
     enrichment: jsonb().$type<Record<string, unknown>>(),
@@ -1270,7 +1274,7 @@ export const outreachMessages = pgTable(
     direction: text().$type<"out" | "in">().notNull(),
     channel: text().$type<"email" | "phone" | "linkedin">().notNull().default("email"),
     status: text()
-      .$type<"draft" | "approved" | "sent" | "failed" | "received">()
+      .$type<"draft" | "approved" | "sending" | "sent" | "failed" | "received">()
       .notNull(),
     subject: text(),
     body: text(),
@@ -1294,6 +1298,36 @@ export const outreachMessages = pgTable(
     uniqueIndex("outreach_messages_workspace_message_id_unique").on(t.workspaceId, t.messageId),
   ],
 );
+
+// Addresses and domains outreach never mails. `value` is a lowercased full
+// address or a bare domain. Bounces land here too, with reason "bounce".
+export const outreachExclusions = pgTable(
+  "outreach_exclusions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    value: text().notNull(),
+    reason: text().$type<"manual" | "bounce">().notNull().default("manual"),
+    note: text(),
+    createdBy: uuid(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("outreach_exclusions_workspace_value_unique").on(t.workspaceId, t.value)],
+);
+
+// Send job settings, one row per workspace. `nextSendAt` spaces the mails
+// out: the job sends nothing before it, and pushes it 2 to 8 minutes on
+// after every mail.
+export const outreachSettings = pgTable("outreach_settings", {
+  workspaceId: uuid()
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  dailyLimit: integer().notNull().default(10),
+  nextSendAt: timestamp({ withTimezone: true }),
+  ...timestamps,
+});
 
 // Workflow automations — fire actions when a trigger event happens. The
 // `actions` jsonb is a sequence of {type, config} steps; the engine
@@ -2000,6 +2034,7 @@ export type ProspectSearch = typeof prospectSearches.$inferSelect;
 export type Prospect = typeof prospects.$inferSelect;
 export type Outreach = typeof outreach.$inferSelect;
 export type OutreachMessage = typeof outreachMessages.$inferSelect;
+export type OutreachExclusion = typeof outreachExclusions.$inferSelect;
 export type Deal = typeof deals.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Note = typeof notes.$inferSelect;

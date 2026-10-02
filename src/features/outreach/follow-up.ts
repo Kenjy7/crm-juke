@@ -1,8 +1,12 @@
 import "server-only";
 import { and, eq, gt, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
-import { emailMessages, outreach } from "@/lib/db/schema";
+import { completeJson } from "@/lib/ai/openai";
+import { emailMessages, outreach, type Outreach } from "@/lib/db/schema";
+import { addWorkdays } from "./calendar";
 import { recordReceivedMail } from "./messages";
+import { followUpSystem, followUpUser, tidy, withFooter } from "./prompts";
+import { followUpSchema, type Analysis } from "./schemas";
 
 // Two follow-ups at most: the first 5 working days after the first mail,
 // the second 7 working days later. 7 working days after that without an
@@ -11,19 +15,9 @@ export const FOLLOW_UP_WORKDAYS = [5, 7, 7] as const;
 export const MAX_FOLLOW_UPS = 2;
 
 // Cold mail from your own mailbox: stay well under what gets a domain
-// flagged. Counts first mails and follow-ups alike.
-export const DAILY_SEND_LIMIT = 20;
-
-export function addWorkdays(from: Date, days: number) {
-  const d = new Date(from);
-  let left = days;
-  while (left > 0) {
-    d.setDate(d.getDate() + 1);
-    const day = d.getDay();
-    if (day !== 0 && day !== 6) left--;
-  }
-  return d;
-}
+// flagged. Counts first mails and follow-ups alike. Changeable per
+// workspace on the exclusions page (outreach_settings.daily_limit).
+export const DEFAULT_DAILY_LIMIT = 10;
 
 /** When to follow up after sending the mail of `step` (0 = first mail). */
 export function nextFollowUpAfter(step: number, sentAt: Date) {
@@ -86,6 +80,28 @@ export async function markReplied(
   });
 }
 
+export class FollowUpFormatError extends Error {}
+
+/** The AI's follow-up on the first mail, ready to put in the draft. */
+export async function composeFollowUp(o: Pick<Outreach, "step" | "analysis" | "firstBody" | "firstSubject">) {
+  const raw = await completeJson({
+    system: followUpSystem(o.step),
+    user: followUpUser((o.analysis ?? {}) as Analysis, o.firstBody ?? ""),
+    maxTokens: 500,
+    temperature: 0.3,
+  });
+  let parsed;
+  try {
+    parsed = followUpSchema.parse(JSON.parse(raw));
+  } catch {
+    throw new FollowUpFormatError("The AI answered in an unexpected format. Try again.");
+  }
+  return {
+    subject: o.firstSubject ? `Re: ${o.firstSubject.replace(/^re:\s*/i, "")}` : "Opvolging",
+    body: withFooter(tidy(parsed.body)),
+  };
+}
+
 /**
  * Brings statuses up to date: a reply stops all follow-ups at once, and an
  * outreach past its last follow-up closes as "no reply". Cheap enough to
@@ -98,7 +114,7 @@ export async function refreshOutreach(db: Db | Tx, workspaceId: string) {
     .where(
       and(
         eq(outreach.workspaceId, workspaceId),
-        inArray(outreach.status, ["sent", "draft_ready"]),
+        inArray(outreach.status, ["sent", "draft_ready", "queued"]),
         isNotNull(outreach.firstSentAt),
       ),
     );

@@ -15,8 +15,9 @@ const CHANNEL_ICONS = { email: Mail, phone: Phone, linkedin: MessageSquareText }
 
 const STATUS_NOTES: Partial<Record<TimelineMessage["status"], string>> = {
   draft: "Draft",
-  approved: "Approved, not sent yet",
-  failed: "Failed",
+  approved: "Approved, in the send queue",
+  sending: "Sending",
+  failed: "Not sent",
 };
 
 /**

@@ -15,7 +15,7 @@ import { AnalysisCard, EnrichmentCard } from "@/features/outreach/components/res
 import { ScoreBadge } from "@/features/outreach/components/score-badge";
 import { SequenceBadge } from "@/features/outreach/components/sequence-badge";
 import { MAX_FOLLOW_UPS } from "@/features/outreach/follow-up";
-import { getOutreach } from "@/features/outreach/queries";
+import { getOutreach, getQueueStatus } from "@/features/outreach/queries";
 import { canCurrentUserSendEmail } from "@/features/mail-accounts/queries";
 import {
   OUTREACH_STATUS_LABELS,
@@ -43,7 +43,13 @@ export default async function OutreachDetailPage({
   if (!detail) notFound();
 
   const { prospect: p, outreach: o, messages } = detail;
-  const canSend = await canCurrentUserSendEmail();
+  const [canSend, queue] = await Promise.all([
+    canCurrentUserSendEmail(),
+    o?.status === "queued" ? getQueueStatus() : null,
+  ]);
+  // The most recent outgoing mail of this outreach that didn't go out.
+  const lastOut = messages.filter((m) => m.direction === "out" && m.step !== null).at(-1);
+  const lastError = lastOut?.status === "failed" ? lastOut.error : null;
   const contactId = o?.contactId ?? p.contactId;
   const site = o?.enrichment?.website?.url ?? p.website;
 
@@ -163,6 +169,8 @@ export default async function OutreachDetailPage({
                     body: o.body,
                     emailOptions,
                     canSend,
+                    lastError,
+                    queueNote: queue?.note ?? null,
                   }}
                 />
               </CardContent>

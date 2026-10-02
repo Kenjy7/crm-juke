@@ -13,11 +13,14 @@ export function UnsubscribePanel({
   recipientId,
   email,
   alreadyOptedOut,
+  lang = "en",
 }: {
   token: string;
   recipientId: string | null;
   email: string | null;
   alreadyOptedOut: boolean;
+  // "nl" for the link in outreach mail: those readers are Dutch-speaking.
+  lang?: "en" | "nl";
 }) {
   const [optedOut, setOptedOut] = useState(alreadyOptedOut);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +46,41 @@ export function UnsubscribePanel({
   });
 
   const busy = unsubscribe.isExecuting || resubscribe.isExecuting;
+
+  if (lang === "nl") {
+    return optedOut ? (
+      <div className="space-y-2">
+        <p className="text-sm">
+          Je bent afgemeld
+          {email ? (
+            <>
+              : <span className="font-medium">{email}</span> krijgt geen mails meer van ons.
+            </>
+          ) : (
+            "."
+          )}
+        </p>
+        <p className="text-muted-foreground text-sm">Sorry voor het storen.</p>
+      </div>
+    ) : (
+      <div className="space-y-4">
+        <p className="text-sm">
+          Wil je geen mails meer van ons ontvangen
+          {email ? (
+            <>
+              {" "}
+              op <span className="font-medium">{email}</span>
+            </>
+          ) : null}
+          ?
+        </p>
+        <Button disabled={busy} onClick={() => unsubscribe.execute({ token, recipientId })}>
+          {unsubscribe.isExecuting ? "Bezig…" : "Afmelden"}
+        </Button>
+        {error && <p className="text-destructive text-sm">{error}</p>}
+      </div>
+    );
+  }
 
   if (optedOut) {
     return (
