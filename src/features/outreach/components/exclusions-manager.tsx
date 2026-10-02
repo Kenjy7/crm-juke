@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/table";
 import {
   addExclusionAction,
+  setBookingUrlAction,
   removeExclusionAction,
   setDailyLimitAction,
   setRegionsAction,
@@ -209,6 +210,43 @@ export function RegionsForm({ regions }: { regions: readonly Province[] }) {
           Save
         </Button>
       </div>
+    </form>
+  );
+}
+
+export function BookingLinkForm({ bookingUrl }: { bookingUrl: string | null }) {
+  const [url, setUrl] = useState(bookingUrl ?? "");
+  const save = useAction(setBookingUrlAction, {
+    onSuccess() {
+      toast.success("Booking link saved");
+    },
+    onError({ error }) {
+      toast.error(errorOf(error));
+    },
+  });
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.execute({ bookingUrl: url.trim() });
+      }}
+    >
+      <Field className="min-w-64 flex-1">
+        <FieldLabel htmlFor="booking-url">Booking link</FieldLabel>
+        <Input
+          id="booking-url"
+          type="url"
+          value={url}
+          placeholder="https://calendly.com/jouw-naam/kennismaking"
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </Field>
+      <Button type="submit" variant="outline" disabled={save.isExecuting || url.trim() === (bookingUrl ?? "")}>
+        {save.isExecuting && <Loader2 className="size-4 animate-spin" />}
+        Save
+      </Button>
     </form>
   );
 }

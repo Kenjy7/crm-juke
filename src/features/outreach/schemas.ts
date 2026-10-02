@@ -28,7 +28,7 @@ export const SEQUENCE_STATUS_LABELS: Record<SequenceStatus, string> = {
   stopped: "Stopped",
 };
 
-export type NextActionType = "follow_up" | "recontact" | "call" | "linkedin" | "review";
+export type NextActionType = "follow_up" | "recontact" | "call" | "linkedin" | "review" | "meeting";
 
 export const NEXT_ACTION_LABELS: Record<NextActionType, string> = {
   follow_up: "follow-up",
@@ -36,6 +36,7 @@ export const NEXT_ACTION_LABELS: Record<NextActionType, string> = {
   call: "call",
   linkedin: "LinkedIn",
   review: "review",
+  meeting: "meeting",
 };
 
 export const OUTREACH_STATUS_LABELS: Record<OutreachStatus, string> = {
@@ -270,4 +271,8 @@ export const completeTaskSchema = z.object({
 export const skipTaskSchema = z.object({
   taskId: z.uuid(),
   note: z.string().trim().max(1_000).optional(),
+});
+
+export const bookingUrlSchema = z.object({
+  bookingUrl: z.union([z.url("Enter a full link (https://…)"), z.literal("")]),
 });

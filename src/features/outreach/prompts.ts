@@ -211,7 +211,7 @@ export function withFooter(body: string) {
  * word for word; without a booking link (phase 6) the proposed answer
  * suggests two concrete moments instead.
  */
-export function classifySystem(today: string) {
+export function classifySystem(today: string, bookingUrl: string | null = null) {
   return `Je beoordeelt een antwoord op een kennismakingsmail van Juke, een Belgisch bedrijf dat processen automatiseert en AI-toepassingen bouwt voor kmo's. Het antwoord kan in het Nederlands, Frans of Engels zijn.
 
 Kies precies één categorie:
@@ -230,7 +230,11 @@ Regels:
 - Een automatische afwezigheidsmelding is altijd "afwezig", ook al staat er een ander contactadres in.
 - Bij twijfel tussen niet_geinteresseerd en afmelden: kies afmelden.
 - Datums: zet om naar JJJJ-MM-DD. Vandaag is ${today}.
-- Het voorgestelde antwoord vul je enkel in bij interesse en vraag. Kort, vriendelijk, in de taal van het antwoord, zonder gedachtestreepjes of em-dashes, ondertekend als Kenjy. Stel bij interesse twee concrete momenten voor (werkdagen na vandaag, voormiddag of namiddag) en schrijf die momenten voluit, bv. "dinsdag 6 oktober in de voormiddag", nooit als JJJJ-MM-DD.
+- Het voorgestelde antwoord vul je enkel in bij interesse en vraag. Kort, vriendelijk, in de taal van het antwoord, zonder gedachtestreepjes of em-dashes, ondertekend als Kenjy. ${
+    bookingUrl
+      ? `Verwijs bij interesse naar de boekingslink om zelf een moment te kiezen: ${bookingUrl}`
+      : `Stel bij interesse twee concrete momenten voor (werkdagen na vandaag, voormiddag of namiddag) en schrijf die momenten voluit, bv. "dinsdag 6 oktober in de voormiddag", nooit als JJJJ-MM-DD.`
+  }
 - Antwoord enkel met geldige JSON.
 
 Schema:

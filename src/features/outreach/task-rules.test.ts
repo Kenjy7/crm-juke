@@ -52,3 +52,17 @@ describe("needsOutcome", () => {
     expect(needsOutcome("review")).toBe(false);
   });
 });
+
+describe("quote follow-up", () => {
+  it("recognises a quote stage in Dutch and English", async () => {
+    const { isQuoteStage } = await import("./task-rules");
+    expect(isQuoteStage("Offerte verstuurd")).toBe(true);
+    expect(isQuoteStage("Proposal sent")).toBe(true);
+    expect(isQuoteStage("In gesprek")).toBe(false);
+  });
+  it("chases the quote 5 workdays later", async () => {
+    const { quoteFollowUpDueDate } = await import("./task-rules");
+    // Friday 2 Oct + 5 workdays = Friday 9 Oct.
+    expect(quoteFollowUpDueDate(new Date("2026-10-02T10:00:00Z"))).toBe("2026-10-09");
+  });
+});

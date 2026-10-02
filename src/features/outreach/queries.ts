@@ -221,6 +221,7 @@ export async function getQueueStatus() {
     return {
       dailyLimit: settings.dailyLimit,
       regions: settings.regions,
+      bookingUrl: settings.bookingUrl,
       sentToday,
       full,
       nextSlot: next,

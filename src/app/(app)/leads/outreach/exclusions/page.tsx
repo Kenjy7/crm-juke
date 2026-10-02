@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DailyLimitForm, ExclusionsManager, RegionsForm } from "@/features/outreach/components/exclusions-manager";
+import { BookingLinkForm, DailyLimitForm, ExclusionsManager, RegionsForm } from "@/features/outreach/components/exclusions-manager";
 import { getQueueStatus, listExclusions } from "@/features/outreach/queries";
 
 export default async function OutreachExclusionsPage() {
@@ -41,6 +41,20 @@ export default async function OutreachExclusionsPage() {
         </CardHeader>
         <CardContent>
           <DailyLimitForm dailyLimit={queue.dailyLimit} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Booking link</CardTitle>
+          <CardDescription>
+            With a link here, the AI reply to an interested lead points at your calendar instead of proposing two
+            moments. A Calendly booking moves the lead to “Gesprek gepland” through the webhook
+            /api/webhooks/calendly (set CALENDLY_WEBHOOK_SECRET).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BookingLinkForm bookingUrl={queue.bookingUrl} />
         </CardContent>
       </Card>
 

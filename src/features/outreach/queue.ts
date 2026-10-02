@@ -51,12 +51,13 @@ export async function loadSendSettings(d: Db | Tx, workspaceId: string) {
     .select({
       dailyLimit: outreachSettings.dailyLimit,
       regions: outreachSettings.regions,
+      bookingUrl: outreachSettings.bookingUrl,
       nextSendAt: outreachSettings.nextSendAt,
     })
     .from(outreachSettings)
     .where(eq(outreachSettings.workspaceId, workspaceId))
     .limit(1);
-  if (!row) return { dailyLimit: DEFAULT_DAILY_LIMIT, regions: DEFAULT_REGIONS, nextSendAt: null };
+  if (!row) return { dailyLimit: DEFAULT_DAILY_LIMIT, regions: DEFAULT_REGIONS, bookingUrl: null, nextSendAt: null };
   return { ...row, regions: row.regions.filter((r): r is Province => (PROVINCES as readonly string[]).includes(r)) };
 }
 

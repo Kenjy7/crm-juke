@@ -8,6 +8,7 @@ import {
   outreach,
   outreachExclusions,
   outreachMessages,
+  outreachSettings,
   outreachTasks,
   prospects,
 } from "@/lib/db/schema";
@@ -22,6 +23,7 @@ import {
   type Classification,
 } from "./classify-rules";
 import { MAX_FOLLOW_UPS } from "./follow-up";
+import { ensureFunnelDeal } from "./funnel";
 import { classifySystem, classifyUser } from "./prompts";
 import { brusselsDateString, type TaskType } from "./task-rules";
 
@@ -33,9 +35,9 @@ import { brusselsDateString, type TaskType } from "./task-rules";
 const todayBrussels = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Brussels" }).format(new Date());
 
-async function askModel(sentMail: string, incoming: string): Promise<Classification> {
+async function askModel(sentMail: string, incoming: string, bookingUrl: string | null): Promise<Classification> {
   const opts = {
-    system: classifySystem(todayBrussels()),
+    system: classifySystem(todayBrussels(), bookingUrl),
     user: classifyUser(sentMail, incoming),
     maxTokens: 600,
     temperature: 0,
@@ -90,7 +92,16 @@ export async function classifyReply(o: {
       .orderBy(desc(outreachMessages.sentAt))
       .limit(1);
 
-    const c = await askModel(lastSent?.body ?? row.out.firstBody ?? "", incoming.text.slice(0, 8_000));
+    const [settings] = await db
+      .select({ bookingUrl: outreachSettings.bookingUrl })
+      .from(outreachSettings)
+      .where(eq(outreachSettings.workspaceId, o.workspaceId))
+      .limit(1);
+    const c = await askModel(
+      lastSent?.body ?? row.out.firstBody ?? "",
+      incoming.text.slice(0, 8_000),
+      settings?.bookingUrl ?? null,
+    );
     const category = effectiveCategory(c);
     await apply({ ...o, out: row.out, prospectName: row.prospectName, fromEmail: incoming.from }, c, category);
     console.info("[outreach] classified", { outreachId: o.outreachId, category, zekerheid: c.zekerheid });
@@ -179,6 +190,16 @@ async function apply(ctx: Ctx, c: Classification, category: string) {
         body: c.samenvatting || null,
         link,
       });
+      // Interest opens the sales funnel: the lead gets a deal to drag
+      // through the stages (phase 6).
+      if (category === "interesse" && ctx.out.contactId) {
+        await ensureFunnelDeal(db, {
+          workspaceId: ctx.workspaceId,
+          contactId: ctx.out.contactId,
+          title: ctx.prospectName,
+          userId: ctx.userId,
+        });
+      }
       break;
     }
     case "later": {

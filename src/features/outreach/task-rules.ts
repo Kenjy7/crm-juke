@@ -60,3 +60,11 @@ export function outcomeEffect(outcome: TaskOutcome): "answered" | "stopped" | nu
 
 /** Ticking off a call or LinkedIn task asks how it went; the rest doesn't. */
 export const needsOutcome = (type: TaskType) => type === "call" || type === "linkedin";
+
+/** "Offerte verstuurd" (or any quote stage): follow the quote up. */
+export const isQuoteStage = (stageName: string) => /offerte|quote|proposal/i.test(stageName);
+
+/** The quote went out: chase it 5 workdays later. */
+export function quoteFollowUpDueDate(sentAt: Date) {
+  return brusselsDateString(addWorkdays(sentAt, 5));
+}

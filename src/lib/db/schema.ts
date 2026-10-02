@@ -199,20 +199,6 @@ export const meetingAttendeeResponse = pgEnum("meeting_attendee_response", [
   "tentative",
 ]);
 
-export const leadFormField = pgEnum("lead_form_field", [
-  "first_name",
-  "last_name",
-  "email",
-  "phone",
-  "company_name",
-  "vat_number",
-  "website",
-  "country",
-  "city",
-  "message",
-  "source",
-]);
-
 export const leadSubmissionStatus = pgEnum("lead_submission_status", [
   "received",
   "processed",
@@ -232,21 +218,6 @@ export const leadStatus = pgEnum("lead_status", [
 ]);
 
 export const apiKeyScope = pgEnum("api_key_scope", ["read", "write"]);
-
-export const webhookEvent = pgEnum("webhook_event", [
-  "contact.created",
-  "contact.updated",
-  "company.created",
-  "company.updated",
-  "deal.created",
-  "deal.updated",
-  "deal.stage_changed",
-  "deal.won",
-  "deal.lost",
-  "invoice.created",
-  "invoice.paid",
-  "quote.accepted",
-]);
 
 export const automationTrigger = pgEnum("automation_trigger", [
   "deal_stage_changed",
@@ -339,9 +310,6 @@ export const workspaces = pgTable("workspaces", {
     .notNull()
     .default("21.00"),
   quoteFooterNote: text(),
-  // Stripe — single account per workspace, used to issue payment links.
-  stripeAccountId: text(),
-  stripePublishableKey: text(),
   // Peppol e-invoicing config (sender). Endpoint scheme defaults to
   // "0208" (Belgian CBE/KBO) when issuerVatNumber is set.
   peppolEndpointId: text(),
@@ -363,56 +331,6 @@ export const workspaceMembers = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index().on(t.userId),
-  ],
-);
-
-// SaaS subscription state per workspace. We deliberately keep this lean —
-// Stripe is the source of truth, this table just mirrors what we need to
-// gate features on without hitting Stripe on every request.
-//
-// `status` mirrors Stripe's subscription status enum so webhook handlers
-// can do a direct copy. `tier` is our own classification (which price ID
-// resolves to which feature set).
-export const subscriptionTier = pgEnum("subscription_tier", [
-  "trial",
-  "starter",
-  "pro",
-]);
-
-export const subscriptionLifecycle = pgEnum("subscription_lifecycle", [
-  "trialing",
-  "active",
-  "past_due",
-  "canceled",
-  "unpaid",
-  "incomplete",
-  "incomplete_expired",
-]);
-
-export const workspaceSubscriptions = pgTable(
-  "workspace_subscriptions",
-  {
-    workspaceId: uuid()
-      .primaryKey()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    tier: subscriptionTier().notNull().default("trial"),
-    status: subscriptionLifecycle().notNull().default("trialing"),
-    stripeCustomerId: text(),
-    stripeSubscriptionId: text(),
-    stripePriceId: text(),
-    seats: integer().notNull().default(1),
-    trialEndsAt: timestamp({ withTimezone: true }),
-    currentPeriodEndsAt: timestamp({ withTimezone: true }),
-    cancelAtPeriodEnd: boolean().notNull().default(false),
-    ...timestamps,
-  },
-  (t) => [
-    uniqueIndex("workspace_subscriptions_customer_unique")
-      .on(t.stripeCustomerId)
-      .where(sql`stripe_customer_id is not null`),
-    uniqueIndex("workspace_subscriptions_subscription_unique")
-      .on(t.stripeSubscriptionId)
-      .where(sql`stripe_subscription_id is not null`),
   ],
 );
 
@@ -1245,7 +1163,7 @@ export const outreach = pgTable(
       .default("not_started"),
     // What to do next with this lead, and when.
     nextActionAt: timestamp({ withTimezone: true }),
-    nextActionType: text().$type<"follow_up" | "recontact" | "call" | "linkedin" | "review">(),
+    nextActionType: text().$type<"follow_up" | "recontact" | "call" | "linkedin" | "review" | "meeting">(),
     repliedAt: timestamp({ withTimezone: true }),
     optedOutAt: timestamp({ withTimezone: true }),
     // The person at this address agreed to be mailed: lets cold mail go to
@@ -1359,6 +1277,9 @@ export const outreachSettings = pgTable("outreach_settings", {
     .primaryKey()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   dailyLimit: integer().notNull().default(10),
+  // Calendly (or similar) link the AI reply drafts point interested
+  // leads at. Empty: the draft proposes two concrete moments instead.
+  bookingUrl: text(),
   // Provinces cold mail may go to (PROVINCES in send-rules.ts).
   regions: text()
     .array()
@@ -2097,7 +2018,6 @@ export type Attachment = typeof attachments.$inferSelect;
 export type LineItemTemplate = typeof lineItemTemplates.$inferSelect;
 export type ExternalCalendar = typeof externalCalendars.$inferSelect;
 export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;
-export type WorkspaceSubscription = typeof workspaceSubscriptions.$inferSelect;
 export type Meeting = typeof meetings.$inferSelect;
 export type MeetingAttendee = typeof meetingAttendees.$inferSelect;
 export type Automation = typeof automations.$inferSelect;

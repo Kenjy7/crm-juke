@@ -31,6 +31,7 @@ import {
 } from "./follow-up";
 import { draftSystem, draftUser, tidy, withFooter } from "./prompts";
 import { decideFor } from "./queue";
+import { ensureFunnelDeal } from "./funnel";
 import { needsOutcome, outcomeEffect } from "./task-rules";
 import { SEND_CHECK_LABELS } from "./send-rules";
 import {
@@ -38,6 +39,7 @@ import {
   draftOptionsSchema,
   draftSchema,
   assignUnmatchedSchema,
+  bookingUrlSchema,
   completeTaskSchema,
   exclusionIdSchema,
   exclusionSchema,
@@ -798,6 +800,22 @@ export const completeTaskAction = workspaceActionClient
           })
           .where(and(eq(outreach.id, task.outreachId), eq(outreach.workspaceId, ctx.workspaceId)));
       }
+      if (effect === "answered" && task.contactId && task.outreachId) {
+        // Interest on the phone opens the funnel like a written yes.
+        const [pr] = await ctx.db
+          .select({ name: prospects.name })
+          .from(outreach)
+          .innerJoin(prospects, eq(prospects.id, outreach.prospectId))
+          .where(eq(outreach.id, task.outreachId))
+          .limit(1);
+        await ensureFunnelDeal(ctx.db, {
+          workspaceId: ctx.workspaceId,
+          contactId: task.contactId,
+          title: pr?.name ?? "Outreach",
+          userId: ctx.userId,
+        });
+        revalidatePath("/deals");
+      }
       if (effect === "stopped" && task.contactId) {
         await ctx.db
           .update(contacts)
@@ -831,5 +849,18 @@ export const skipTaskAction = workspaceActionClient
       .set({ status: "skipped", note: parsedInput.note || task.note, completedAt: new Date() })
       .where(eq(outreachTasks.id, task.id));
     revalidateTasks(task);
+    return { ok: true };
+  });
+
+/** The Calendly link the AI reply drafts point interested leads at. */
+export const setBookingUrlAction = workspaceActionClient
+  .inputSchema(bookingUrlSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const bookingUrl = parsedInput.bookingUrl || null;
+    await ctx.db
+      .insert(outreachSettings)
+      .values({ workspaceId: ctx.workspaceId, bookingUrl })
+      .onConflictDoUpdate({ target: outreachSettings.workspaceId, set: { bookingUrl } });
+    revalidateExclusions();
     return { ok: true };
   });

@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/activity";
+import { onDealStageChanged } from "@/features/outreach/funnel";
 import type { db } from "@/lib/db";
 import { deals, pipelineStages, workspaceMembers } from "@/lib/db/schema";
 import { parseAmountToCents } from "@/lib/format";
@@ -146,6 +147,12 @@ export const updateDealAction = workspaceActionClient
         objectId: row.id,
         metadata: { from: old.stage, to: rest.stage, title: rest.title },
       });
+      await onDealStageChanged(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        dealId: row.id,
+        stageName: rest.stage,
+        userId: ctx.userId,
+      });
     } else {
       await logActivity(ctx.db, {
         workspaceId: ctx.workspaceId,
@@ -221,6 +228,13 @@ export const updateDealStageAction = workspaceActionClient
           ? { closeReason: parsedInput.closeReason }
           : {}),
       },
+    });
+    await onDealStageChanged(ctx.db, {
+      workspaceId: ctx.workspaceId,
+      dealId: parsedInput.id,
+      stageName: parsedInput.stage,
+      userId: ctx.userId,
+      dealTitle: old.title,
     });
 
     // Trigger workflow automations. Failures are swallowed inside the
@@ -341,6 +355,13 @@ export const bulkUpdateDealStageAction = workspaceActionClient
 
     for (const row of before) {
       if (row.stage === parsedInput.stage) continue;
+      await onDealStageChanged(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        dealId: row.id,
+        stageName: parsedInput.stage,
+        userId: ctx.userId,
+        dealTitle: row.title,
+      });
       await logActivity(ctx.db, {
         workspaceId: ctx.workspaceId,
         actorId: ctx.userId,
@@ -408,6 +429,7 @@ export const updateDealStageByIdAction = workspaceActionClient
       .select({
         id: pipelineStages.id,
         pipelineId: pipelineStages.pipelineId,
+        name: pipelineStages.name,
         kind: pipelineStages.kind,
       })
       .from(pipelineStages)
@@ -460,6 +482,13 @@ export const updateDealStageByIdAction = workspaceActionClient
         title: old.title,
         stageId: stage.id,
       },
+    });
+    await onDealStageChanged(ctx.db, {
+      workspaceId: ctx.workspaceId,
+      dealId: parsedInput.id,
+      stageName: stage.name,
+      userId: ctx.userId,
+      dealTitle: old.title,
     });
 
     const triggerCtx = {
