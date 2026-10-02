@@ -1248,6 +1248,10 @@ export const outreach = pgTable(
     nextActionType: text().$type<"follow_up" | "recontact" | "call" | "linkedin" | "review">(),
     repliedAt: timestamp({ withTimezone: true }),
     optedOutAt: timestamp({ withTimezone: true }),
+    // The person at this address agreed to be mailed: lets cold mail go to
+    // a personal address (send-rules.ts). Only counts for this address.
+    consentEmail: text(),
+    consentAt: timestamp({ withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -1318,6 +1322,35 @@ export const outreachExclusions = pgTable(
   (t) => [uniqueIndex("outreach_exclusions_workspace_value_unique").on(t.workspaceId, t.value)],
 );
 
+// Contact moments outside mail (phase 5): call and LinkedIn tasks after
+// the second mail of a sequence, plus the recontact/review work the AI
+// sorting creates. Separate from the generic `tasks` table on purpose:
+// these rows carry an outcome that feeds back into the sequence.
+export const outreachTasks = pgTable(
+  "outreach_tasks",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    contactId: uuid().references(() => contacts.id, { onDelete: "cascade" }),
+    outreachId: uuid().references(() => outreach.id, { onDelete: "cascade" }),
+    type: text().$type<"call" | "linkedin" | "recontact" | "review">().notNull(),
+    status: text().$type<"open" | "done" | "skipped">().notNull().default("open"),
+    dueDate: date().notNull(),
+    note: text(),
+    // Only for call/linkedin, asked when the task is ticked off.
+    outcome: text().$type<"reached" | "not_reached" | "voicemail" | "interested" | "not_interested">(),
+    assigneeId: uuid(),
+    completedAt: timestamp({ withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId, t.status, t.dueDate),
+    index().on(t.outreachId, t.status),
+  ],
+);
+
 // Send job settings, one row per workspace. `nextSendAt` spaces the mails
 // out: the job sends nothing before it, and pushes it 2 to 8 minutes on
 // after every mail.
@@ -1326,6 +1359,11 @@ export const outreachSettings = pgTable("outreach_settings", {
     .primaryKey()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   dailyLimit: integer().notNull().default(10),
+  // Provinces cold mail may go to (PROVINCES in send-rules.ts).
+  regions: text()
+    .array()
+    .notNull()
+    .default(sql`'{vlaams_brabant,limburg}'::text[]`),
   nextSendAt: timestamp({ withTimezone: true }),
   ...timestamps,
 });
@@ -2036,6 +2074,7 @@ export type Prospect = typeof prospects.$inferSelect;
 export type Outreach = typeof outreach.$inferSelect;
 export type OutreachMessage = typeof outreachMessages.$inferSelect;
 export type OutreachExclusion = typeof outreachExclusions.$inferSelect;
+export type OutreachTask = typeof outreachTasks.$inferSelect;
 export type Deal = typeof deals.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Note = typeof notes.$inferSelect;

@@ -56,12 +56,18 @@ describe("recontactDate", () => {
     );
   });
   it("falls back to the return date, then to 3 months", () => {
-    expect(recontactDate({ ...UNCLEAR, terugkeerdatum: "2026-11-01" }, now).getUTCMonth()).toBe(10);
-    expect(recontactDate(UNCLEAR, now).toISOString()).toBe("2027-01-02T10:00:00.000Z");
+    // 1 Nov 2026 is a Sunday and a holiday: the task lands on Monday 2 Nov.
+    expect(recontactDate({ ...UNCLEAR, terugkeerdatum: "2026-11-01" }, now).getUTCDate()).toBe(2);
+    // 2 Jan 2027 is a Saturday: Monday 4 Jan.
+    expect(recontactDate(UNCLEAR, now).toISOString()).toBe("2027-01-04T10:00:00.000Z");
   });
-  it("never lands in the past", () => {
+  it("never lands in the past or on a holiday", () => {
     expect(recontactDate({ ...UNCLEAR, opnieuw_contacteren_op: "2026-01-01" }, now).toISOString()).toBe(
-      "2027-01-02T10:00:00.000Z",
+      "2027-01-04T10:00:00.000Z",
+    );
+    // New Year's Day 2027 (a Friday) shifts to Monday 4 Jan.
+    expect(recontactDate({ ...UNCLEAR, opnieuw_contacteren_op: "2027-01-01" }, now).toISOString()).toBe(
+      "2027-01-04T11:00:00.000Z",
     );
   });
 });

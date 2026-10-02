@@ -3,7 +3,7 @@
 // executes, this decides. No server-only import, so the tests can load it.
 
 import { z } from "zod";
-import { addWorkdays } from "./calendar";
+import { addWorkdays, brusselsParts, isWorkday } from "./calendar";
 
 export const REPLY_CATEGORIES = [
   "interesse",
@@ -76,16 +76,23 @@ export function effectiveCategory(c: Classification): ReplyCategory {
 
 const atNoonBrussels = (iso: string) => new Date(`${iso}T12:00:00+01:00`);
 
+/** The same instant, or the first one on a workday: no tasks due on Sunday. */
+function onWorkday(d: Date) {
+  let out = d;
+  while (!isWorkday(brusselsParts(out))) out = new Date(out.getTime() + 24 * 60 * 60 * 1000);
+  return out;
+}
+
 /** "later": the moment to get back to them — their date, or in 3 months. */
 export function recontactDate(c: Classification, now: Date) {
   const named = c.opnieuw_contacteren_op ?? c.terugkeerdatum;
   if (named) {
     const d = atNoonBrussels(named);
-    if (d > now) return d;
+    if (d > now) return onWorkday(d);
   }
   const d = new Date(now);
   d.setUTCMonth(d.getUTCMonth() + 3);
-  return d;
+  return onWorkday(d);
 }
 
 /**
@@ -97,7 +104,7 @@ export function resumeDate(c: Classification, now: Date) {
     const back = atNoonBrussels(c.terugkeerdatum);
     if (back > now) return addWorkdays(back, 1);
   }
-  return new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  return onWorkday(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000));
 }
 
 /** One line for a task or notification: "interesse · 0.9 · wil een gesprek". */

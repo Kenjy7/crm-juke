@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DailyLimitForm, ExclusionsManager } from "@/features/outreach/components/exclusions-manager";
+import { DailyLimitForm, ExclusionsManager, RegionsForm } from "@/features/outreach/components/exclusions-manager";
 import { getQueueStatus, listExclusions } from "@/features/outreach/queries";
 
 export default async function OutreachExclusionsPage() {
@@ -41,6 +41,20 @@ export default async function OutreachExclusionsPage() {
         </CardHeader>
         <CardContent>
           <DailyLimitForm dailyLimit={queue.dailyLimit} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Regions</CardTitle>
+          <CardDescription>
+            Cold mail only goes to businesses with a postal code in these provinces. Every mail also has to go to a
+            shared inbox (info@, contact@…) unless you record consent, and to an SME (fewer than 250 employees; an
+            unknown headcount counts as one).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RegionsForm regions={queue.regions} />
         </CardContent>
       </Card>
     </div>

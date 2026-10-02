@@ -1,4 +1,4 @@
-import { Ban, Clock, Inbox, Radar, Send } from "lucide-react";
+import { Ban, Clock, Inbox, ListTodo, Radar, Send } from "lucide-react";
 import Link from "next/link";
 import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs, type FilterTab } from "@/components/app/filter-tabs";
@@ -16,6 +16,7 @@ import { ScoreBadge } from "@/features/outreach/components/score-badge";
 import { MAX_FOLLOW_UPS } from "@/features/outreach/follow-up";
 import {
   countOutreachByTab,
+  countOutreachTasksDue,
   countUnmatched,
   getQueueStatus,
   listOutreach,
@@ -48,11 +49,12 @@ export default async function OutreachPage({
 }) {
   const params = await searchParams;
   const tab: OutreachTab = OUTREACH_TABS.find((t) => t === params.tab) ?? "to_send";
-  const [rows, counts, queue, unmatched] = await Promise.all([
+  const [rows, counts, queue, unmatched, tasksDue] = await Promise.all([
     listOutreach(tab),
     countOutreachByTab(),
     getQueueStatus(),
     countUnmatched(),
+    countOutreachTasksDue(),
   ]);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
@@ -65,6 +67,10 @@ export default async function OutreachPage({
 
   const headerActions = (
     <>
+      <Button variant={tasksDue > 0 ? "default" : "outline"} size="sm" render={<Link href="/leads/outreach/tasks" />}>
+        <ListTodo className="size-4" />
+        Tasks{tasksDue > 0 ? ` (${tasksDue} due)` : ""}
+      </Button>
       {unmatched > 0 && (
         <Button variant="outline" size="sm" render={<Link href="/leads/outreach/unmatched" />}>
           <Inbox className="size-4" />

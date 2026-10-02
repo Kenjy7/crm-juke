@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   decideSend,
+  DEFAULT_REGIONS,
   isExcluded,
+  isGenericAddress,
+  isSme,
+  provinceOf,
   sendPauseMs,
   withUnsubscribeLink,
   type SendFacts,
@@ -18,6 +22,11 @@ const ok: SendFacts = {
   sentToday: 3,
   dailyLimit: 10,
   inOtherSequence: false,
+  personalAddress: false,
+  consent: false,
+  province: "limburg",
+  regions: DEFAULT_REGIONS,
+  employees: null,
 };
 
 describe("decideSend", () => {
@@ -79,6 +88,91 @@ describe("decideSend", () => {
 
   it("a permanent block wins over the daily limit", () => {
     expect(decideSend({ ...ok, optedOut: true, sentToday: 99 })).toEqual({ action: "block", check: "opted_out" });
+  });
+});
+
+describe("decideSend lead filters", () => {
+  it("blocks a personal address without consent", () => {
+    expect(decideSend({ ...ok, personalAddress: true })).toEqual({ action: "block", check: "personal_address" });
+  });
+  it("mails a personal address once consent is recorded", () => {
+    expect(decideSend({ ...ok, personalAddress: true, consent: true })).toEqual({ action: "send" });
+  });
+  it("blocks a lead outside the regions", () => {
+    expect(decideSend({ ...ok, province: "antwerpen" })).toEqual({ action: "block", check: "region" });
+  });
+  it("blocks a lead without a known province", () => {
+    expect(decideSend({ ...ok, province: null })).toEqual({ action: "block", check: "region" });
+  });
+  it("follows the configured regions", () => {
+    expect(decideSend({ ...ok, province: "antwerpen", regions: ["antwerpen"] })).toEqual({ action: "send" });
+    expect(decideSend({ ...ok, regions: [] })).toEqual({ action: "block", check: "region" });
+  });
+  it("blocks a business with 250 or more employees, not an unknown headcount", () => {
+    expect(decideSend({ ...ok, employees: 250 })).toEqual({ action: "block", check: "not_kmo" });
+    expect(decideSend({ ...ok, employees: 249 })).toEqual({ action: "send" });
+    expect(decideSend({ ...ok, employees: null })).toEqual({ action: "send" });
+  });
+  it("applies to follow-ups too, and beats the daily limit", () => {
+    expect(decideSend({ ...ok, personalAddress: true, sentToday: 99 })).toEqual({
+      action: "block",
+      check: "personal_address",
+    });
+  });
+  it("does not apply to a reply to someone who wrote back", () => {
+    expect(
+      decideSend({ ...ok, kind: "reply", personalAddress: true, province: null, employees: 5000 }),
+    ).toEqual({ action: "send" });
+  });
+});
+
+describe("provinceOf", () => {
+  it.each([
+    ["1500", "vlaams_brabant"],
+    ["1999", "vlaams_brabant"],
+    ["3000", "vlaams_brabant"],
+    ["3499", "vlaams_brabant"],
+    ["3500", "limburg"],
+    ["3999", "limburg"],
+    ["1499", "waals_brabant"],
+    ["2000", "antwerpen"],
+    ["1000", "brussel"],
+    ["B-3600", "limburg"],
+  ])("%s is %s", (pc, province) => {
+    expect(provinceOf(pc)).toBe(province);
+  });
+  it("is null for a foreign, missing or malformed postal code", () => {
+    expect(provinceOf("3500", "NL")).toBeNull();
+    expect(provinceOf(null)).toBeNull();
+    expect(provinceOf("35000")).toBeNull();
+    expect(provinceOf("abcd")).toBeNull();
+  });
+  it("treats an unknown country as Belgium", () => {
+    expect(provinceOf("3500", null)).toBe("limburg");
+  });
+});
+
+describe("isGenericAddress", () => {
+  it.each(["info@bakkerij.be", "Contact@kapper.be", "hallo@studio.be", "info.leuven@firma.be", "office@x.be"])(
+    "%s is a shared inbox",
+    (e) => expect(isGenericAddress(e)).toBe(true),
+  );
+  it("counts the business name as the address as generic", () => {
+    expect(isGenericAddress("bakkerijjansen@bakkerijjansen.be")).toBe(true);
+    expect(isGenericAddress("bakkerij-jansen@bakkerij-jansen.be")).toBe(true);
+  });
+  it.each(["jan@bakkerij.be", "julie.otte@dentius.be", "jpeeters@firma.be", "jan.info@firma.be", "nonsense"])(
+    "%s is personal",
+    (e) => expect(isGenericAddress(e)).toBe(false),
+  );
+});
+
+describe("isSme", () => {
+  it("is below 250 employees, unknown included", () => {
+    expect(isSme(null)).toBe(true);
+    expect(isSme(0)).toBe(true);
+    expect(isSme(249)).toBe(true);
+    expect(isSme(250)).toBe(false);
   });
 });
 

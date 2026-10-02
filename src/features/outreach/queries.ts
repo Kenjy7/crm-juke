@@ -1,10 +1,20 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { emailMessages, outreach, outreachExclusions, outreachMessages, prospects } from "@/lib/db/schema";
+import {
+  companies,
+  contacts,
+  emailMessages,
+  outreach,
+  outreachExclusions,
+  outreachMessages,
+  outreachTasks,
+  prospects,
+} from "@/lib/db/schema";
 import { brusselsInstant, brusselsParts, isWorkday, nextSendTime, WINDOW_START_MINUTES } from "./calendar";
 import { followUpDue, MAX_FOLLOW_UPS, refreshOutreach } from "./follow-up";
+import { brusselsDateString } from "./task-rules";
 import { listMessages } from "./messages";
 import { countSentToday, loadSendSettings } from "./queue";
 import type { Analysis, Enrichment } from "./schemas";
@@ -210,6 +220,7 @@ export async function getQueueStatus() {
     if (!full && settings.nextSendAt && settings.nextSendAt > next) next = nextSendTime(settings.nextSendAt);
     return {
       dailyLimit: settings.dailyLimit,
+      regions: settings.regions,
       sentToday,
       full,
       nextSlot: next,
@@ -284,4 +295,73 @@ export async function countUnmatched() {
       ),
   );
   return row?.n ?? 0;
+}
+
+// --- Call and LinkedIn tasks (phase 5) --------------------------------------
+
+/** Open tasks, overdue and today first; the "today" list of the spec. */
+export async function listOutreachTasks() {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, (tx) =>
+    tx
+      .select({
+        id: outreachTasks.id,
+        type: outreachTasks.type,
+        dueDate: outreachTasks.dueDate,
+        note: outreachTasks.note,
+        createdAt: outreachTasks.createdAt,
+        contactId: outreachTasks.contactId,
+        prospectId: outreach.prospectId,
+        name: prospects.name,
+        phone: sql<string | null>`coalesce(${contacts.phone}, ${prospects.phone})`,
+        linkedinUrl: companies.linkedinUrl,
+      })
+      .from(outreachTasks)
+      .leftJoin(outreach, eq(outreach.id, outreachTasks.outreachId))
+      .leftJoin(prospects, eq(prospects.id, outreach.prospectId))
+      .leftJoin(contacts, eq(contacts.id, outreachTasks.contactId))
+      .leftJoin(companies, eq(companies.id, contacts.companyId))
+      .where(and(eq(outreachTasks.workspaceId, workspaceId), eq(outreachTasks.status, "open")))
+      .orderBy(asc(outreachTasks.dueDate), asc(outreachTasks.createdAt))
+      .limit(200),
+  );
+}
+
+export type OutreachTaskRow = Awaited<ReturnType<typeof listOutreachTasks>>[number];
+
+/** Open tasks that are due today or overdue. */
+export async function countOutreachTasksDue() {
+  const { userId, workspaceId } = await requireWorkspace();
+  const today = brusselsDateString(new Date());
+  const [row] = await withRLS(userId, (tx) =>
+    tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(outreachTasks)
+      .where(
+        and(
+          eq(outreachTasks.workspaceId, workspaceId),
+          eq(outreachTasks.status, "open"),
+          lte(outreachTasks.dueDate, today),
+        ),
+      ),
+  );
+  return row?.n ?? 0;
+}
+
+/** The open tasks of one prospect's outreach, for its detail page. */
+export async function listTasksForOutreach(outreachId: string) {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, (tx) =>
+    tx
+      .select()
+      .from(outreachTasks)
+      .where(
+        and(
+          eq(outreachTasks.workspaceId, workspaceId),
+          eq(outreachTasks.outreachId, outreachId),
+          eq(outreachTasks.status, "open"),
+        ),
+      )
+      .orderBy(asc(outreachTasks.dueDate)),
+  );
 }

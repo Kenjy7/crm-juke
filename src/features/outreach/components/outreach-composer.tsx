@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,6 +37,7 @@ import {
   writeDraftAction,
   writeFollowUpAction,
 } from "@/features/outreach/actions";
+import { isGenericAddress } from "@/features/outreach/send-rules";
 import { cn } from "@/lib/utils";
 
 type Result<T> = { data?: T; serverError?: string; validationErrors?: unknown } | undefined;
@@ -139,6 +141,8 @@ export type ComposerState = {
   followUpsLeft: boolean;
   contactName: string | null;
   recipientEmail: string | null;
+  /** The address a person agreed to be mailed at, if any. */
+  consentEmail: string | null;
   salutation: "u" | "jullie";
   subject: string | null;
   body: string | null;
@@ -154,6 +158,7 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
   const router = useRouter();
   const [contactName, setContactName] = useState(state.contactName ?? "");
   const [to, setTo] = useState(state.recipientEmail ?? "");
+  const [consent, setConsent] = useState(false);
   const [salutation, setSalutation] = useState<"u" | "jullie">(state.salutation);
   const [subject, setSubject] = useState(state.subject ?? "");
   const [body, setBody] = useState(state.body ?? "");
@@ -210,6 +215,7 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
           salutation,
           subject,
           body,
+          personalConsent: consent,
         }),
       "Approved: it goes out in the next send slot",
     );
@@ -225,6 +231,7 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
   // After an answer the draft is a reply to that person, not the next
   // mail of the sequence.
   const isReply = state.sequenceStatus === "answered";
+  const consentGiven = !!state.consentEmail && state.consentEmail.toLowerCase() === to.trim().toLowerCase();
 
   return (
     <div className="flex flex-col gap-4">
@@ -428,10 +435,23 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
                   ))}
               </div>
             )}
-            {!isFollowUp && /^[a-z]{2,20}[._-][a-z]{2,30}@/i.test(to) && (
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                Looks like a personal address. Cold mail to a person needs more care under GDPR than to info@.
-              </p>
+            {!isReply && to.includes("@") && !isGenericAddress(to) && (
+              consentGiven ? (
+                <p className="text-muted-foreground text-xs">
+                  Personal address, mailed with the consent you recorded.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    A personal address. Cold mail only goes to shared inboxes (info@, contact@…), so this one is
+                    refused unless the person agreed to be mailed.
+                  </p>
+                  <label className="flex items-center gap-2 text-xs">
+                    <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} />
+                    This person agreed to be mailed at this address
+                  </label>
+                </div>
+              )
             )}
             {!to && !isFollowUp && (
               <p className="text-muted-foreground text-xs">

@@ -8,8 +8,8 @@ import {
   outreach,
   outreachExclusions,
   outreachMessages,
+  outreachTasks,
   prospects,
-  tasks,
 } from "@/lib/db/schema";
 import { notify } from "./notify";
 import {
@@ -23,6 +23,7 @@ import {
 } from "./classify-rules";
 import { MAX_FOLLOW_UPS } from "./follow-up";
 import { classifySystem, classifyUser } from "./prompts";
+import { brusselsDateString, type TaskType } from "./task-rules";
 
 // Phase 4: every linked answer goes through the AI once, right after the
 // reply paused the sequence. Whatever happens here, nothing is ever sent
@@ -128,14 +129,14 @@ async function apply(ctx: Ctx, c: Classification, category: string) {
       .set({ leadStatus: "unqualified", leadStatusChangedAt: now })
       .where(and(eq(contacts.id, ctx.out.contactId), inArray(contacts.leadStatus, ["new", "contacted"])));
   };
-  const makeTask = async (title: string) => {
-    if (!ctx.out.contactId) return;
-    await db.insert(tasks).values({
+  const makeTask = async (title: string, type: TaskType = "review", dueDate = brusselsDateString(now)) => {
+    await db.insert(outreachTasks).values({
       workspaceId: ctx.workspaceId,
-      title: title.slice(0, 300),
-      description: classificationNote(c),
-      dueDate: now.toISOString().slice(0, 10),
       contactId: ctx.out.contactId,
+      outreachId: ctx.outreachId,
+      type,
+      dueDate,
+      note: `${title} · ${classificationNote(c)}`.slice(0, 500),
       assigneeId: ctx.userId,
     });
     await notify({
@@ -180,19 +181,31 @@ async function apply(ctx: Ctx, c: Classification, category: string) {
       });
       break;
     }
-    case "later":
+    case "later": {
+      const at = recontactDate(c, now);
       await db
         .update(outreach)
         .set({
           status: "replied",
           sequenceStatus: "stopped",
-          nextActionAt: recontactDate(c, now),
+          nextActionAt: at,
           nextActionType: "recontact",
           subject: null,
           body: null,
         })
         .where(eq(outreach.id, ctx.outreachId));
+      // On the task list for that day, so "get back to them" can't slip.
+      await db.insert(outreachTasks).values({
+        workspaceId: ctx.workspaceId,
+        contactId: ctx.out.contactId,
+        outreachId: ctx.outreachId,
+        type: "recontact",
+        dueDate: brusselsDateString(at),
+        note: c.samenvatting || null,
+        assigneeId: ctx.userId,
+      });
       break;
+    }
     case "doorverwezen": {
       const p = c.nieuwe_contactpersoon;
       const who = [p?.naam, p?.email, p?.functie].filter(Boolean).join(", ") || "onbekend";

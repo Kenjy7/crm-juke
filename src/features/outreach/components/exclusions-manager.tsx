@@ -5,6 +5,7 @@ import { useAction } from "next-safe-action/hooks";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,7 +20,9 @@ import {
   addExclusionAction,
   removeExclusionAction,
   setDailyLimitAction,
+  setRegionsAction,
 } from "@/features/outreach/actions";
+import { PROVINCE_LABELS, PROVINCES, type Province } from "@/features/outreach/send-rules";
 
 const dateFormatter = new Intl.DateTimeFormat("nl-BE", { day: "2-digit", month: "short", year: "numeric" });
 
@@ -163,6 +166,49 @@ export function DailyLimitForm({ dailyLimit }: { dailyLimit: number }) {
         {save.isExecuting && <Loader2 className="size-4 animate-spin" />}
         Save
       </Button>
+    </form>
+  );
+}
+
+export function RegionsForm({ regions }: { regions: readonly Province[] }) {
+  const [picked, setPicked] = useState<Province[]>([...regions]);
+  const save = useAction(setRegionsAction, {
+    onSuccess() {
+      toast.success("Regions saved");
+    },
+    onError({ error }) {
+      toast.error(errorOf(error));
+    },
+  });
+  const changed = picked.length !== regions.length || picked.some((p) => !regions.includes(p));
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.execute({ regions: picked });
+      }}
+    >
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {PROVINCES.map((p) => (
+          <label key={p} className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={picked.includes(p)}
+              onCheckedChange={(v) =>
+                setPicked((cur) => (v === true ? [...cur, p] : cur.filter((x) => x !== p)))
+              }
+            />
+            {PROVINCE_LABELS[p]}
+          </label>
+        ))}
+      </div>
+      <div>
+        <Button type="submit" variant="outline" disabled={save.isExecuting || !changed || picked.length === 0}>
+          {save.isExecuting && <Loader2 className="size-4 animate-spin" />}
+          Save
+        </Button>
+      </div>
     </form>
   );
 }

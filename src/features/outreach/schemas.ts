@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROVINCES } from "./send-rules";
 
 export const OUTREACH_STATUSES = [
   "enriched",
@@ -221,6 +222,8 @@ export const sendSchema = prospectIdSchema.extend({
   salutation: z.enum(["u", "jullie"]),
   subject: z.string().trim().min(1, "Subject is required").max(200),
   body: z.string().trim().min(1, "Body is required").max(10_000),
+  /** You confirm the person agreed to be mailed at this (personal) address. */
+  personalConsent: z.boolean().default(false),
 });
 
 // --- Exclusion list and send settings ---------------------------------------
@@ -249,7 +252,22 @@ export const dailyLimitSchema = z.object({
   dailyLimit: z.coerce.number().int().min(1, "At least 1").max(50, "At most 50"),
 });
 
+export const regionsSchema = z.object({
+  regions: z.array(z.enum(PROVINCES)).min(1, "Pick at least one province"),
+});
+
 export const assignUnmatchedSchema = z.object({
   messageId: z.uuid(),
   prospectId: z.uuid("Pick the prospect it belongs to"),
+});
+
+export const completeTaskSchema = z.object({
+  taskId: z.uuid(),
+  outcome: z.enum(["reached", "not_reached", "voicemail", "interested", "not_interested"]).optional(),
+  note: z.string().trim().max(1_000).optional(),
+});
+
+export const skipTaskSchema = z.object({
+  taskId: z.uuid(),
+  note: z.string().trim().max(1_000).optional(),
 });

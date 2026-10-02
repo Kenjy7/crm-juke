@@ -12,6 +12,7 @@ import {
   outreachExclusions,
   outreachMessages,
   outreachSettings,
+  outreachTasks,
   prospects,
 } from "@/lib/db/schema";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -30,15 +31,19 @@ import {
 } from "./follow-up";
 import { draftSystem, draftUser, tidy, withFooter } from "./prompts";
 import { decideFor } from "./queue";
+import { needsOutcome, outcomeEffect } from "./task-rules";
 import { SEND_CHECK_LABELS } from "./send-rules";
 import {
   dailyLimitSchema,
   draftOptionsSchema,
   draftSchema,
   assignUnmatchedSchema,
+  completeTaskSchema,
   exclusionIdSchema,
   exclusionSchema,
   prospectIdSchema,
+  skipTaskSchema,
+  regionsSchema,
   saveDraftSchema,
   sendSchema,
   type Analysis,
@@ -313,6 +318,15 @@ export const approveOutreachAction = workspaceActionClient
       .limit(1);
     if (lead && !lead.email) {
       await ctx.db.update(contacts).set({ email: to }).where(eq(contacts.id, contactId));
+    }
+
+    // Consent goes with the address: it no longer counts once the address
+    // changes. Stored before the checks, which read it.
+    if (parsedInput.personalConsent) {
+      await ctx.db
+        .update(outreach)
+        .set({ consentEmail: to, consentAt: new Date() })
+        .where(eq(outreach.id, o.id));
     }
 
     // Run the checks now too, so a mail that can never go out is refused
@@ -592,6 +606,20 @@ export const removeExclusionAction = workspaceActionClient
     return { ok: true };
   });
 
+export const setRegionsAction = workspaceActionClient
+  .inputSchema(regionsSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    await ctx.db
+      .insert(outreachSettings)
+      .values({ workspaceId: ctx.workspaceId, regions: parsedInput.regions })
+      .onConflictDoUpdate({
+        target: outreachSettings.workspaceId,
+        set: { regions: parsedInput.regions },
+      });
+    revalidateExclusions();
+    return { ok: true };
+  });
+
 export const setDailyLimitAction = workspaceActionClient
   .inputSchema(dailyLimitSchema)
   .action(async ({ parsedInput, ctx }) => {
@@ -702,5 +730,106 @@ export const dismissUnmatchedAction = workspaceActionClient
       );
     revalidatePath("/leads/outreach/unmatched");
     revalidatePath("/leads/outreach");
+    return { ok: true };
+  });
+
+// --- Call and LinkedIn tasks (phase 5) ---------------------------------------
+
+async function loadTask(ctx: Ctx, taskId: string) {
+  const [task] = await ctx.db
+    .select()
+    .from(outreachTasks)
+    .where(and(eq(outreachTasks.id, taskId), eq(outreachTasks.workspaceId, ctx.workspaceId)))
+    .limit(1);
+  if (!task) throw new ActionError("Task not found.");
+  if (task.status !== "open") throw new ActionError("This task was already closed.");
+  return task;
+}
+
+function revalidateTasks(task: { outreachId: string | null; contactId: string | null }) {
+  revalidatePath("/leads/outreach/tasks");
+  revalidatePath("/leads/outreach");
+  if (task.contactId) revalidatePath(`/contacts/${task.contactId}`);
+}
+
+/**
+ * Ticks off a task. A call or LinkedIn task asks how it went; that attempt
+ * goes into the lead's history as a contact moment on that channel, and
+ * "interested" / "not interested" close the mail sequence the same way a
+ * written answer would.
+ */
+export const completeTaskAction = workspaceActionClient
+  .inputSchema(completeTaskSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const task = await loadTask(ctx, parsedInput.taskId);
+    const now = new Date();
+
+    if (needsOutcome(task.type) && !parsedInput.outcome) {
+      throw new ActionError("Say how it went first.");
+    }
+
+    if (needsOutcome(task.type) && parsedInput.outcome) {
+      await ctx.db.insert(outreachMessages).values({
+        workspaceId: ctx.workspaceId,
+        contactId: task.contactId,
+        outreachId: task.outreachId,
+        direction: "out",
+        channel: task.type === "call" ? "phone" : "linkedin",
+        status: "sent",
+        category: parsedInput.outcome,
+        body: parsedInput.note || null,
+        sentAt: now,
+        userId: ctx.userId,
+      });
+
+      const effect = outcomeEffect(parsedInput.outcome);
+      if (effect && task.outreachId) {
+        await dequeue(ctx, task.outreachId);
+        await ctx.db
+          .update(outreach)
+          .set({
+            status: "replied",
+            sequenceStatus: effect,
+            repliedAt: effect === "answered" ? now : undefined,
+            nextActionAt: null,
+            nextActionType: null,
+            subject: null,
+            body: null,
+          })
+          .where(and(eq(outreach.id, task.outreachId), eq(outreach.workspaceId, ctx.workspaceId)));
+      }
+      if (effect === "stopped" && task.contactId) {
+        await ctx.db
+          .update(contacts)
+          .set({ leadStatus: "unqualified", leadStatusChangedAt: now })
+          .where(and(eq(contacts.id, task.contactId), inArray(contacts.leadStatus, ["new", "contacted"])));
+        revalidatePath("/leads");
+      }
+    }
+
+    await ctx.db
+      .update(outreachTasks)
+      .set({
+        status: "done",
+        outcome: parsedInput.outcome ?? null,
+        note: parsedInput.note || task.note,
+        completedAt: now,
+      })
+      .where(eq(outreachTasks.id, task.id));
+
+    revalidateTasks(task);
+    return { ok: true };
+  });
+
+/** Off the list without logging a contact moment. */
+export const skipTaskAction = workspaceActionClient
+  .inputSchema(skipTaskSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const task = await loadTask(ctx, parsedInput.taskId);
+    await ctx.db
+      .update(outreachTasks)
+      .set({ status: "skipped", note: parsedInput.note || task.note, completedAt: new Date() })
+      .where(eq(outreachTasks.id, task.id));
+    revalidateTasks(task);
     return { ok: true };
   });

@@ -15,7 +15,9 @@ import { AnalysisCard, EnrichmentCard } from "@/features/outreach/components/res
 import { ScoreBadge } from "@/features/outreach/components/score-badge";
 import { SequenceBadge } from "@/features/outreach/components/sequence-badge";
 import { MAX_FOLLOW_UPS } from "@/features/outreach/follow-up";
-import { getOutreach, getQueueStatus } from "@/features/outreach/queries";
+import { OutreachTaskList } from "@/features/outreach/components/task-list";
+import { getOutreach, getQueueStatus, listTasksForOutreach } from "@/features/outreach/queries";
+import { brusselsDateString } from "@/features/outreach/task-rules";
 import { canCurrentUserSendEmail } from "@/features/mail-accounts/queries";
 import {
   OUTREACH_STATUS_LABELS,
@@ -43,9 +45,10 @@ export default async function OutreachDetailPage({
   if (!detail) notFound();
 
   const { prospect: p, outreach: o, messages } = detail;
-  const [canSend, queue] = await Promise.all([
+  const [canSend, queue, openTasks] = await Promise.all([
     canCurrentUserSendEmail(),
     o?.status === "queued" ? getQueueStatus() : null,
+    o ? listTasksForOutreach(o.id) : [],
   ]);
   // The most recent outgoing mail of this outreach that didn't go out.
   const lastOut = messages.filter((m) => m.direction === "out" && m.step !== null).at(-1);
@@ -165,6 +168,7 @@ export default async function OutreachDetailPage({
                     followUpsLeft: o.step <= MAX_FOLLOW_UPS,
                     contactName: o.contactName,
                     recipientEmail: o.recipientEmail,
+                    consentEmail: o.consentEmail,
                     salutation: o.salutation,
                     subject: o.subject,
                     body: o.body,
@@ -176,6 +180,29 @@ export default async function OutreachDetailPage({
                 />
               </CardContent>
             </Card>
+
+            {openTasks.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Tasks</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <OutreachTaskList
+                    tasks={openTasks.map((t) => ({
+                      id: t.id,
+                      type: t.type,
+                      dueDate: t.dueDate,
+                      note: t.note,
+                      prospectId: null,
+                      name: p.name,
+                      phone: p.phone,
+                      linkedinUrl: o.enrichment?.website?.socials.linkedin ?? null,
+                    }))}
+                    today={brusselsDateString(new Date())}
+                  />
+                </CardContent>
+              </Card>
+            )}
 
             <Card>
               <CardHeader>

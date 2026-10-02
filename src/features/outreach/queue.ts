@@ -5,6 +5,7 @@ import { logActivity } from "@/lib/activity";
 import { isOpenAiConfigured } from "@/lib/ai/openai";
 import { db, type Db, type Tx } from "@/lib/db";
 import {
+  companies,
   contacts,
   deals,
   emailMessages,
@@ -12,6 +13,8 @@ import {
   outreachExclusions,
   outreachMessages,
   outreachSettings,
+  outreachTasks,
+  prospects,
 } from "@/lib/db/schema";
 import { sendAsUser } from "@/features/mail-accounts/send";
 import { ensureUnsubscribeToken } from "@/features/marketing/unsubscribe";
@@ -27,23 +30,34 @@ import {
   refreshOutreach,
 } from "./follow-up";
 import { OPT_OUT_LINE, SIGNATURE } from "./prompts";
+import { callTaskDueDate, taskTypeAfterSecondMail } from "./task-rules";
 import {
   decideSend,
+  DEFAULT_REGIONS,
   isExcluded,
+  isGenericAddress,
+  PROVINCES,
+  provinceOf,
   SEND_CHECK_LABELS,
   sendPauseMs,
   withUnsubscribeLink,
+  type Province,
   type SendCheck,
   type SendDecision,
 } from "./send-rules";
 
 export async function loadSendSettings(d: Db | Tx, workspaceId: string) {
   const [row] = await d
-    .select({ dailyLimit: outreachSettings.dailyLimit, nextSendAt: outreachSettings.nextSendAt })
+    .select({
+      dailyLimit: outreachSettings.dailyLimit,
+      regions: outreachSettings.regions,
+      nextSendAt: outreachSettings.nextSendAt,
+    })
     .from(outreachSettings)
     .where(eq(outreachSettings.workspaceId, workspaceId))
     .limit(1);
-  return row ?? { dailyLimit: DEFAULT_DAILY_LIMIT, nextSendAt: null };
+  if (!row) return { dailyLimit: DEFAULT_DAILY_LIMIT, regions: DEFAULT_REGIONS, nextSendAt: null };
+  return { ...row, regions: row.regions.filter((r): r is Province => (PROVINCES as readonly string[]).includes(r)) };
 }
 
 /** Sequence mails that went out since midnight Brussels time. */
@@ -94,7 +108,7 @@ export async function decideFor(
         .limit(1)
     : [];
 
-  const [[optedOutByAddress], exclusions, [wonDeal], reply, sentToday, settings, [other]] = await Promise.all([
+  const [[optedOutByAddress], exclusions, [wonDeal], reply, sentToday, settings, [other], [place]] = await Promise.all([
     // An opt-out on any lead with this address counts, not only this one.
     d
       .select({ id: contacts.id })
@@ -141,6 +155,20 @@ export async function decideFor(
         ),
       )
       .limit(1),
+    // For the lead filters: where the business is, how big it is, and any
+    // consent recorded on this outreach.
+    d
+      .select({
+        postalCode: prospects.postalCode,
+        country: prospects.country,
+        employees: companies.employees,
+        consentEmail: outreach.consentEmail,
+      })
+      .from(outreach)
+      .innerJoin(prospects, eq(prospects.id, outreach.prospectId))
+      .leftJoin(companies, eq(companies.id, sql`coalesce(${prospects.companyId}, ${lead?.companyId ?? null}::uuid)`))
+      .where(eq(outreach.id, o.id))
+      .limit(1),
   ]);
 
   const bounces = exclusions.filter((e) => e.reason === "bounce").map((e) => e.value);
@@ -157,6 +185,11 @@ export async function decideFor(
     sentToday,
     dailyLimit: settings.dailyLimit,
     inOtherSequence: Boolean(other),
+    personalAddress: !isGenericAddress(to),
+    consent: place?.consentEmail?.toLowerCase() === to,
+    province: place ? provinceOf(place.postalCode, place.country) : null,
+    regions: settings.regions,
+    employees: place?.employees ?? null,
   });
 }
 
@@ -302,6 +335,7 @@ async function sendOne(
       token: contacts.unsubscribeToken,
       companyId: contacts.companyId,
       leadStatus: contacts.leadStatus,
+      phone: contacts.phone,
     })
     .from(contacts)
     .where(eq(contacts.id, m.contactId))
@@ -403,6 +437,27 @@ async function sendOne(
       ...(first ? { firstSubject: m.subject, firstBody: m.body, firstSentAt: now } : {}),
     })
     .where(eq(outreach.id, o.id));
+
+  // After the second mail with no reply so far, mail alone has had its
+  // chance: a call task 2 workdays on (LinkedIn when there's no number).
+  // At most one per outreach, however the sequence is rerun.
+  if (m.step === 2) {
+    const [existing] = await db
+      .select({ id: outreachTasks.id })
+      .from(outreachTasks)
+      .where(and(eq(outreachTasks.outreachId, o.id), inArray(outreachTasks.type, ["call", "linkedin"])))
+      .limit(1);
+    if (!existing) {
+      await db.insert(outreachTasks).values({
+        workspaceId: o.workspaceId,
+        contactId: m.contactId,
+        outreachId: o.id,
+        type: taskTypeAfterSecondMail(Boolean(lead?.phone)),
+        dueDate: callTaskDueDate(now),
+        assigneeId: m.approvedBy,
+      });
+    }
+  }
 
   if (lead?.leadStatus === "new") {
     await db
