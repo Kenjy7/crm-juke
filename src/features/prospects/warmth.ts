@@ -1,4 +1,5 @@
 import type { Enrichment, Sector } from "@/features/outreach/schemas";
+import { isGenericAddress } from "@/features/outreach/send-rules";
 import type { Fit } from "./learning";
 
 // How warm a prospect is, 0–100: a business in a sector Juke serves, that
@@ -75,9 +76,6 @@ const SECTOR_NAMES: Record<Sector, string> = {
   andere: "other",
 };
 
-const GENERIC_INBOX =
-  /^(info|contact|hallo|hello|welkom|mail|office|admin|sales|support|boekhouding|administratie|receptie|onthaal|praktijk|kantoor|team|reservaties?|bestellingen)$/;
-
 export type WarmthInput = {
   prospect: {
     category: string | null;
@@ -110,9 +108,10 @@ export function computeWarmth({ prospect, enrichment: e, recipientEmail, fit, no
   // Reach: without a way in, nothing else matters.
   const email = recipientEmail ?? prospect.email;
   const phone = prospect.phone ?? e.kbo?.phone ?? e.google?.phone ?? e.website?.phones[0] ?? null;
-  const local = email?.split("@")[0]?.toLowerCase() ?? "";
-  if (email && !GENERIC_INBOX.test(local)) add(20, "Direct email address");
-  else if (email) add(15, "Email address");
+  // Cold mail only goes to shared inboxes (send-rules.ts), so a personal
+  // address alone barely counts: mailing it needs the person's consent.
+  if (email && isGenericAddress(email)) add(20, "Shared inbox to mail (info@…)");
+  else if (email) add(5, "Only a personal address: mailing it needs consent");
   if (phone) add(10, "Phone number");
   const unreachable = !email && !phone;
   if (unreachable) add(0, null);

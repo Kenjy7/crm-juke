@@ -2,6 +2,7 @@ import "server-only";
 import { env } from "@/env";
 import type { Prospect } from "@/lib/db/schema";
 import type { Enrichment, GoogleInfo, KboInfo, Signals } from "./schemas";
+import { isGenericAddress } from "./send-rules";
 import { jobSignals, reachabilitySnippets, readWebsite, websiteSignals } from "./website";
 
 // Gathers everything public about one prospect. Each source may fail on
@@ -201,13 +202,10 @@ export async function enrichProspect(prospect: Prospect): Promise<Enrichment> {
   return { website, kbo, google, jobs, reviewSnippets, signals, notes };
 }
 
-const GENERIC_INBOX =
-  /^(info|contact|hallo|hello|welkom|mail|office|admin|jobs|vacatures|sales|support|boekhouding|facturatie|administratie|receptie|onthaal|praktijk|kantoor|team|bestellingen|reservaties|reservatie|noreply|no-reply)$/;
-
 /** julie.otte@dentius.be → "Julie"; null for info@ and other shared inboxes. */
 export function firstNameFromEmail(email: string | null) {
   const local = email?.split("@")[0]?.toLowerCase();
-  if (!local || GENERIC_INBOX.test(local)) return null;
+  if (!local || isGenericAddress(email!)) return null;
   const first = /^([a-z]{2,20})(?:[._-][a-z]{2,30})?$/.exec(local)?.[1];
   return first ? first[0]!.toUpperCase() + first.slice(1) : null;
 }
@@ -224,9 +222,15 @@ export function suggestRecipient(prospect: Prospect, e: Enrichment | null) {
       return "";
     }
   })();
-  // Prefer an address on the company's own domain, and a generic inbox
-  // (info@, contact@) over a person's.
+  // Prefer an address on the company's own domain, and a shared inbox over
+  // a person's: cold mail only goes to shared inboxes (send-rules.ts).
+  // Among those, the front door (info@, contact@) before jobs@ and co.
   const own = emails.filter((m) => host && m.endsWith(`@${host}`));
   const pool = own.length ? own : emails;
-  return pool.find((m) => /^(info|contact|hallo|hello|welkom|mail|office|admin)@/.test(m)) ?? pool[0] ?? null;
+  return (
+    pool.find((m) => /^(info|contact|hallo|hello|welkom|mail|office)@/.test(m)) ??
+    pool.find(isGenericAddress) ??
+    pool[0] ??
+    null
+  );
 }

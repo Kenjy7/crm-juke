@@ -175,8 +175,10 @@ export function provinceOf(postalCode: string | null, country: string | null = "
   return POSTAL_RANGES.find(([from, to]) => n >= from && n <= to)?.[2] ?? null;
 }
 
+// The one list of shared inboxes: the send checks, the warm check and the
+// research all read it through isGenericAddress.
 const SHARED_INBOX =
-  /^(info|contact|hallo|hello|welkom|mail|office|admin|sales|support|service|klantendienst|boekhouding|facturatie|administratie|receptie|onthaal|praktijk|kantoor|team|bestellingen|reservaties?|secretariaat|algemeen|post)$/;
+  /^(info|contact|hallo|hello|welkom|mail|office|admin|sales|support|service|klantendienst|boekhouding|facturatie|administratie|receptie|onthaal|praktijk|kantoor|team|bestellingen|reservaties?|secretariaat|algemeen|post|jobs|vacatures|noreply|no-reply)$/;
 
 /**
  * A shared inbox (info@, contact@, info.leuven@) or the business's own name

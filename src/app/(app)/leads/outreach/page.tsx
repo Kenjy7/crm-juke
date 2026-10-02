@@ -1,4 +1,4 @@
-import { Ban, Clock, Inbox, ListTodo, Radar, Send } from "lucide-react";
+import { Ban, BarChart3, Clock, Inbox, ListTodo, Radar, Send } from "lucide-react";
 import Link from "next/link";
 import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs, type FilterTab } from "@/components/app/filter-tabs";
@@ -77,6 +77,10 @@ export default async function OutreachPage({
           Unmatched answers ({unmatched})
         </Button>
       )}
+      <Button variant="outline" size="sm" render={<Link href="/leads/outreach/stats" />}>
+        <BarChart3 className="size-4" />
+        Stats
+      </Button>
       <Button variant="outline" size="sm" render={<Link href="/leads/outreach/exclusions" />}>
         <Ban className="size-4" />
         Exclusions

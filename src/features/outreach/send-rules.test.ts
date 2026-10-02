@@ -153,7 +153,7 @@ describe("provinceOf", () => {
 });
 
 describe("isGenericAddress", () => {
-  it.each(["info@bakkerij.be", "Contact@kapper.be", "hallo@studio.be", "info.leuven@firma.be", "office@x.be"])(
+  it.each(["info@bakkerij.be", "Contact@kapper.be", "hallo@studio.be", "info.leuven@firma.be", "office@x.be", "jobs@firma.be", "noreply@firma.be"])(
     "%s is a shared inbox",
     (e) => expect(isGenericAddress(e)).toBe(true),
   );
