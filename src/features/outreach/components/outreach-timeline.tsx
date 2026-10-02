@@ -60,7 +60,11 @@ export function OutreachTimeline({ messages }: { messages: TimelineMessage[] }) 
                     · mail {m.step}/{MAILS_PER_SEQUENCE}
                   </span>
                 )}
-                {m.category && <span>· {m.category.replace(/_/g, " ")}</span>}
+                {m.category && (
+                  <span className={cn(m.category === "bounce" && "text-destructive")}>
+                    · {m.category === "bounce" ? "bounced" : m.category.replace(/_/g, " ")}
+                  </span>
+                )}
                 {note && (
                   <span className={cn(m.status === "failed" && "text-destructive")}>· {note}</span>
                 )}

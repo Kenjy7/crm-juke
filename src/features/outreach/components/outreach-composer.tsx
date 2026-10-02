@@ -131,6 +131,7 @@ export function RefreshResearchButton({ prospectId }: { prospectId: string }) {
 export type ComposerState = {
   prospectId: string;
   status: string;
+  sequenceStatus: string;
   step: number;
   hasAnalysis: boolean;
   firstSent: boolean;
@@ -213,7 +214,10 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
       "Approved: it goes out in the next send slot",
     );
 
-  const outcome = (o: "replied" | "opted_out" | "skipped" | "reopen", msg: string) =>
+  const outcome = (
+    o: "replied" | "not_interested" | "resume" | "opted_out" | "skipped" | "reopen",
+    msg: string,
+  ) =>
     act(o, () => setOutreachOutcomeAction({ prospectId, outcome: o }), msg);
 
   const closed = ["replied", "opted_out", "no_reply", "blocked"].includes(state.status);
@@ -319,7 +323,36 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
         <Notice tone="amber">The last attempt didn&apos;t go out: {state.lastError}</Notice>
       )}
 
-      {state.status === "replied" && <Notice tone="emerald">They answered. Follow-ups are stopped; continue from the lead.</Notice>}
+      {state.status === "replied" && state.sequenceStatus === "paused" && (
+        <Notice tone="sky">
+          <span className="font-medium">An answer came in. The sequence is paused.</span>
+          <span className="text-muted-foreground">Read it in the history below, then say what it is.</span>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" disabled={!!busy} onClick={() => outcome("replied", "Marked as answered")}>
+              <MailCheck className="size-4" />
+              Interested / a question
+            </Button>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => outcome("not_interested", "Stopped: not interested")}>
+              <X className="size-4" />
+              Not interested
+            </Button>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => outcome("opted_out", "Won't be mailed again")}>
+              <Ban className="size-4" />
+              Unsubscribe
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => outcome("resume", "Sequence resumed")}>
+              <RotateCcw className="size-4" />
+              Out of office: resume
+            </Button>
+          </div>
+        </Notice>
+      )}
+      {state.status === "replied" && state.sequenceStatus === "answered" && (
+        <Notice tone="emerald">They answered. Follow-ups are stopped; continue from the lead.</Notice>
+      )}
+      {state.status === "replied" && state.sequenceStatus === "stopped" && (
+        <Notice>They aren&apos;t interested. Outreach stopped.</Notice>
+      )}
       {state.status === "opted_out" && <Notice tone="amber">They asked not to be mailed anymore. Never contact again.</Notice>}
       {state.status === "no_reply" && <Notice>No answer after two follow-ups. Outreach stopped.</Notice>}
 
@@ -462,7 +495,7 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
             They replied
           </Button>
         )}
-        {state.firstSent && state.status !== "opted_out" && (
+        {state.firstSent && state.status !== "opted_out" && state.sequenceStatus !== "paused" && (
           <Button size="sm" variant="outline" disabled={!!busy} onClick={() => outcome("opted_out", "Won't be mailed again")}>
             <Ban className="size-4" />
             Asked to stop
@@ -485,7 +518,7 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
             Not a fit
           </Button>
         )}
-        {["skipped", "replied", "no_reply", "blocked"].includes(state.status) && (
+        {["skipped", "replied", "no_reply", "blocked"].includes(state.status) && state.sequenceStatus !== "paused" && (
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => outcome("reopen", "Reopened")}>
             <RotateCcw className="size-4" />
             Reopen

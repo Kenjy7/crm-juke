@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gt, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "@/lib/db";
 import { completeJson } from "@/lib/ai/openai";
-import { emailMessages, outreach, type Outreach } from "@/lib/db/schema";
+import { emailMessages, outreach, outreachMessages, type Outreach } from "@/lib/db/schema";
 import { addWorkdays } from "./calendar";
 import { recordReceivedMail } from "./messages";
 import { followUpSystem, followUpUser, tidy, withFooter } from "./prompts";
@@ -25,12 +25,21 @@ export function nextFollowUpAfter(step: number, sentAt: Date) {
 }
 
 /**
- * Has anyone written back since the first mail? Matches on the lead and on
- * the address we wrote to, so a reply counts even before the lead exists.
+ * Has anyone written back since the first mail that wasn't dealt with yet?
+ * Matches on the lead and on the address we wrote to, so a reply counts
+ * even before the lead exists. A reply already in this outreach's history
+ * (say an out-of-office after which you resumed the sequence) doesn't count
+ * again.
  */
 export async function findReply(
   db: Db | Tx,
-  o: { workspaceId: string; contactId: string | null; recipientEmail: string | null; firstSentAt: Date | null },
+  o: {
+    id: string;
+    workspaceId: string;
+    contactId: string | null;
+    recipientEmail: string | null;
+    firstSentAt: Date | null;
+  },
 ) {
   if (!o.firstSentAt) return null;
   const who = [
@@ -47,6 +56,7 @@ export async function findReply(
         eq(emailMessages.direction, "inbound"),
         gt(emailMessages.sentAt, o.firstSentAt),
         or(...who),
+        sql`not exists (select 1 from ${outreachMessages} where ${outreachMessages.emailMessageId} = ${emailMessages.id} and ${outreachMessages.outreachId} = ${o.id})`,
       ),
     )
     .orderBy(emailMessages.sentAt)
@@ -55,7 +65,10 @@ export async function findReply(
 }
 
 /**
- * Stops the sequence on a reply and puts the reply in the lead's history.
+ * A reply came in: the sequence pauses at once, so no follow-up goes out
+ * until you (or, later, the AI) judged the answer. Approved mails still in
+ * the send queue leave it; the draft text stays on the row, so resuming
+ * brings it back. The reply goes into the lead's history.
  */
 export async function markReplied(
   db: Db | Tx,
@@ -63,13 +76,16 @@ export async function markReplied(
   reply: { id: string; sentAt: Date },
 ) {
   await db
+    .delete(outreachMessages)
+    .where(and(eq(outreachMessages.outreachId, o.id), eq(outreachMessages.status, "approved")));
+  await db
     .update(outreach)
     .set({
       status: "replied",
-      sequenceStatus: "answered",
+      sequenceStatus: "paused",
       repliedAt: reply.sentAt,
       nextActionAt: null,
-      nextActionType: null,
+      nextActionType: "review",
     })
     .where(eq(outreach.id, o.id));
   await recordReceivedMail(db, {

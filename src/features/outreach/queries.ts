@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { outreach, outreachExclusions, prospects } from "@/lib/db/schema";
+import { emailMessages, outreach, outreachExclusions, outreachMessages, prospects } from "@/lib/db/schema";
 import { brusselsInstant, brusselsParts, isWorkday, nextSendTime, WINDOW_START_MINUTES } from "./calendar";
 import { followUpDue, MAX_FOLLOW_UPS, refreshOutreach } from "./follow-up";
 import { listMessages } from "./messages";
@@ -63,6 +63,7 @@ export async function listOutreach(tab: OutreachTab) {
         id: outreach.id,
         prospectId: outreach.prospectId,
         status: outreach.status,
+        sequenceStatus: outreach.sequenceStatus,
         score: outreach.score,
         sector: outreach.sector,
         step: outreach.step,
@@ -230,4 +231,57 @@ export async function listExclusions() {
       .where(eq(outreachExclusions.workspaceId, workspaceId))
       .orderBy(desc(outreachExclusions.createdAt)),
   );
+}
+
+/** Answers to outreach we couldn't place, newest first, for you to assign. */
+export async function listUnmatched() {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, async (tx) => {
+    const rows = await tx
+      .select({
+        id: outreachMessages.id,
+        subject: outreachMessages.subject,
+        body: outreachMessages.body,
+        sentAt: outreachMessages.sentAt,
+        fromEmail: emailMessages.fromEmail,
+        fromName: emailMessages.fromName,
+      })
+      .from(outreachMessages)
+      .leftJoin(emailMessages, eq(emailMessages.id, outreachMessages.emailMessageId))
+      .where(
+        and(
+          eq(outreachMessages.workspaceId, workspaceId),
+          eq(outreachMessages.category, "unmatched"),
+          isNull(outreachMessages.outreachId),
+        ),
+      )
+      .orderBy(desc(outreachMessages.sentAt))
+      .limit(100);
+    // What it can be assigned to: every outreach that mailed someone.
+    const options = await tx
+      .select({ prospectId: outreach.prospectId, name: prospects.name, recipientEmail: outreach.recipientEmail })
+      .from(outreach)
+      .innerJoin(prospects, eq(prospects.id, outreach.prospectId))
+      .where(and(eq(outreach.workspaceId, workspaceId), isNotNull(outreach.firstSentAt)))
+      .orderBy(desc(outreach.firstSentAt))
+      .limit(300);
+    return { rows, options };
+  });
+}
+
+export async function countUnmatched() {
+  const { userId, workspaceId } = await requireWorkspace();
+  const [row] = await withRLS(userId, (tx) =>
+    tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(outreachMessages)
+      .where(
+        and(
+          eq(outreachMessages.workspaceId, workspaceId),
+          eq(outreachMessages.category, "unmatched"),
+          isNull(outreachMessages.outreachId),
+        ),
+      ),
+  );
+  return row?.n ?? 0;
 }

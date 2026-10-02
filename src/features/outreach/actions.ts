@@ -7,6 +7,7 @@ import { completeJson } from "@/lib/ai/openai";
 import {
   companies,
   contacts,
+  emailMessages,
   outreach,
   outreachExclusions,
   outreachMessages,
@@ -25,6 +26,7 @@ import {
   FollowUpFormatError,
   markReplied,
   MAX_FOLLOW_UPS,
+  nextFollowUpAfter,
 } from "./follow-up";
 import { draftSystem, draftUser, tidy, withFooter } from "./prompts";
 import { decideFor } from "./queue";
@@ -33,6 +35,7 @@ import {
   dailyLimitSchema,
   draftOptionsSchema,
   draftSchema,
+  assignUnmatchedSchema,
   exclusionIdSchema,
   exclusionSchema,
   prospectIdSchema,
@@ -386,17 +389,22 @@ export const unqueueOutreachAction = workspaceActionClient
   });
 
 const outcomeSchema = prospectIdSchema.extend({
-  outcome: z.enum(["replied", "opted_out", "skipped", "reopen"]),
+  outcome: z.enum(["replied", "not_interested", "resume", "opted_out", "skipped", "reopen"]),
 });
 
-/** Manual outcomes: they answered elsewhere, asked to stop, or not a fit. */
+/**
+ * Manual outcomes: they answered (or answered elsewhere), said no, asked to
+ * stop, or the "reply" was an out-of-office so the sequence resumes. Until
+ * the AI sorts replies (phase 4), a reply pauses the sequence and you pick
+ * one of these.
+ */
 export const setOutreachOutcomeAction = workspaceActionClient
   .inputSchema(outcomeSchema)
   .action(async ({ parsedInput, ctx }) => {
     const o = await loadOutreach(ctx, parsedInput.prospectId);
     if (!o) throw new ActionError("Research the prospect first.");
     const now = new Date();
-    if (parsedInput.outcome !== "reopen") await dequeue(ctx, o.id);
+    if (parsedInput.outcome !== "reopen" && parsedInput.outcome !== "resume") await dequeue(ctx, o.id);
 
     switch (parsedInput.outcome) {
       case "replied":
@@ -411,6 +419,45 @@ export const setOutreachOutcomeAction = workspaceActionClient
           })
           .where(eq(outreach.id, o.id));
         break;
+      case "not_interested":
+        await ctx.db
+          .update(outreach)
+          .set({
+            status: "replied",
+            sequenceStatus: "stopped",
+            repliedAt: o.repliedAt ?? now,
+            nextActionAt: null,
+            nextActionType: null,
+          })
+          .where(eq(outreach.id, o.id));
+        if (o.contactId) {
+          await ctx.db
+            .update(contacts)
+            .set({ leadStatus: "unqualified", leadStatusChangedAt: now })
+            .where(and(eq(contacts.id, o.contactId), inArray(contacts.leadStatus, ["new", "contacted"])));
+        }
+        revalidatePath("/leads");
+        break;
+      case "resume": {
+        // Not a real answer (an out-of-office): pick the sequence up again.
+        if (o.sequenceStatus !== "paused" || !o.firstSentAt || !o.lastSentAt) {
+          throw new ActionError("Only a paused sequence can be resumed.");
+        }
+        const due = nextFollowUpAfter(o.step - 1, o.lastSentAt);
+        const left = o.step <= MAX_FOLLOW_UPS;
+        await ctx.db
+          .update(outreach)
+          .set({
+            // A follow-up drafted before the reply comes back for approval.
+            status: o.subject && o.body ? "draft_ready" : "sent",
+            sequenceStatus: "active",
+            repliedAt: null,
+            nextActionAt: due > now ? due : now,
+            nextActionType: left ? "follow_up" : null,
+          })
+          .where(eq(outreach.id, o.id));
+        break;
+      }
       case "opted_out":
         await ctx.db
           .update(outreach)
@@ -577,5 +624,72 @@ export const markBouncedAction = workspaceActionClient
       .where(eq(outreach.id, o.id));
     revalidate(parsedInput.prospectId);
     revalidateExclusions();
+    return { ok: true };
+  });
+
+// --- Replies we couldn't place ---------------------------------------------
+
+/**
+ * Puts an unplaced answer on the outreach it belongs to: the mail moves to
+ * that lead and the sequence pauses, as for any answer.
+ */
+export const assignUnmatchedAction = workspaceActionClient
+  .inputSchema(assignUnmatchedSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const [msg] = await ctx.db
+      .select()
+      .from(outreachMessages)
+      .where(
+        and(
+          eq(outreachMessages.id, parsedInput.messageId),
+          eq(outreachMessages.workspaceId, ctx.workspaceId),
+          eq(outreachMessages.category, "unmatched"),
+        ),
+      )
+      .limit(1);
+    if (!msg?.emailMessageId) throw new ActionError("That mail is no longer on the list.");
+    const o = await loadOutreach(ctx, parsedInput.prospectId);
+    if (!o?.firstSentAt) throw new ActionError("No mail was sent to this prospect yet.");
+
+    const [lead] = o.contactId
+      ? await ctx.db
+          .select({ companyId: contacts.companyId })
+          .from(contacts)
+          .where(eq(contacts.id, o.contactId))
+          .limit(1)
+      : [];
+    await ctx.db
+      .update(emailMessages)
+      .set({ contactId: o.contactId, companyId: lead?.companyId ?? null })
+      .where(eq(emailMessages.id, msg.emailMessageId));
+    await ctx.db
+      .update(outreachMessages)
+      .set({ outreachId: o.id, contactId: o.contactId, category: null })
+      .where(eq(outreachMessages.id, msg.id));
+    if (o.sequenceStatus === "active" && ["sent", "queued", "draft_ready"].includes(o.status)) {
+      await markReplied(ctx.db, o, { id: msg.emailMessageId, sentAt: msg.sentAt ?? new Date() });
+    }
+
+    revalidatePath("/leads/outreach/unmatched");
+    revalidate(parsedInput.prospectId);
+    if (o.contactId) revalidatePath(`/contacts/${o.contactId}`);
+    return { ok: true };
+  });
+
+/** Not an answer to outreach after all: off the list (the mail itself stays). */
+export const dismissUnmatchedAction = workspaceActionClient
+  .inputSchema(exclusionIdSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    await ctx.db
+      .delete(outreachMessages)
+      .where(
+        and(
+          eq(outreachMessages.id, parsedInput.id),
+          eq(outreachMessages.workspaceId, ctx.workspaceId),
+          eq(outreachMessages.category, "unmatched"),
+        ),
+      );
+    revalidatePath("/leads/outreach/unmatched");
+    revalidatePath("/leads/outreach");
     return { ok: true };
   });

@@ -1,4 +1,4 @@
-import { Ban, Clock, Radar, Send } from "lucide-react";
+import { Ban, Clock, Inbox, Radar, Send } from "lucide-react";
 import Link from "next/link";
 import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs, type FilterTab } from "@/components/app/filter-tabs";
@@ -16,6 +16,7 @@ import { ScoreBadge } from "@/features/outreach/components/score-badge";
 import { MAX_FOLLOW_UPS } from "@/features/outreach/follow-up";
 import {
   countOutreachByTab,
+  countUnmatched,
   getQueueStatus,
   listOutreach,
   OUTREACH_TAB_LABELS,
@@ -47,7 +48,12 @@ export default async function OutreachPage({
 }) {
   const params = await searchParams;
   const tab: OutreachTab = OUTREACH_TABS.find((t) => t === params.tab) ?? "to_send";
-  const [rows, counts, queue] = await Promise.all([listOutreach(tab), countOutreachByTab(), getQueueStatus()]);
+  const [rows, counts, queue, unmatched] = await Promise.all([
+    listOutreach(tab),
+    countOutreachByTab(),
+    getQueueStatus(),
+    countUnmatched(),
+  ]);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
   const tabs: FilterTab[] = OUTREACH_TABS.map((t) => ({
@@ -59,6 +65,12 @@ export default async function OutreachPage({
 
   const headerActions = (
     <>
+      {unmatched > 0 && (
+        <Button variant="outline" size="sm" render={<Link href="/leads/outreach/unmatched" />}>
+          <Inbox className="size-4" />
+          Unmatched answers ({unmatched})
+        </Button>
+      )}
       <Button variant="outline" size="sm" render={<Link href="/leads/outreach/exclusions" />}>
         <Ban className="size-4" />
         Exclusions
@@ -156,6 +168,9 @@ function StatusCell({ row }: { row: Awaited<ReturnType<typeof listOutreach>>[num
   const label = OUTREACH_STATUS_LABELS[row.status];
   if (row.status === "draft_ready") {
     return <>{row.step === 0 ? "First mail" : `Follow-up ${row.step}`} to approve</>;
+  }
+  if (row.status === "replied" && row.sequenceStatus === "paused") {
+    return <span className="font-medium text-sky-700 dark:text-sky-400">Answer to review</span>;
   }
   if (row.status === "queued") {
     return <>{row.step === 0 ? "First mail" : `Follow-up ${row.step}`} queued</>;

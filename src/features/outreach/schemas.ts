@@ -248,3 +248,8 @@ export const exclusionIdSchema = z.object({ id: z.uuid() });
 export const dailyLimitSchema = z.object({
   dailyLimit: z.coerce.number().int().min(1, "At least 1").max(50, "At most 50"),
 });
+
+export const assignUnmatchedSchema = z.object({
+  messageId: z.uuid(),
+  prospectId: z.uuid("Pick the prospect it belongs to"),
+});

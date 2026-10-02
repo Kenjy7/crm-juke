@@ -153,6 +153,7 @@ export default async function OutreachDetailPage({
                   state={{
                     prospectId: p.id,
                     status: o.status,
+                    sequenceStatus: o.sequenceStatus,
                     step: o.step,
                     hasAnalysis: o.analysis !== null,
                     firstSent: o.firstSentAt !== null,

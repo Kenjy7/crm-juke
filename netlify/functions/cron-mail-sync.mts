@@ -1,6 +1,7 @@
 import type { Config } from "@netlify/functions";
 
-// Every 10 minutes: sync connected Outlook mailboxes.
+// Every 5 minutes: sync connected Outlook mailboxes (and pick up answers to
+// outreach quickly, so a follow-up never goes out after someone replied).
 // Scheduled functions only run on the published deploy. The work itself
 // lives in the Next.js route /api/cron/mail-sync.
 const run = async () => {
@@ -16,5 +17,5 @@ const run = async () => {
 export default run;
 
 export const config: Config = {
-  schedule: "*/10 * * * *",
+  schedule: "*/5 * * * *",
 };

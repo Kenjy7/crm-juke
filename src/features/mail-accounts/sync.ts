@@ -2,12 +2,20 @@ import "server-only";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  contacts,
   emailMessages,
   mailAccounts,
   workspaceMembers,
   type MailAccount,
 } from "@/lib/db/schema";
 import { matchContactByEmail } from "@/features/email/match";
+import {
+  classifyInbound,
+  recordBounce,
+  recordReply,
+  recordUnmatched,
+  type InboundMail,
+} from "@/features/outreach/inbound";
 import { createLeadFromEmail, isLeadCandidate } from "./auto-lead";
 import { getAccessToken, graphFetch, MicrosoftAuthError } from "./microsoft";
 
@@ -15,7 +23,10 @@ import { getAccessToken, graphFetch, MicrosoftAuthError } from "./microsoft";
 // message that involves a known contact. Mail with strangers stays in
 // Outlook only — the CRM is not a second mail client — unless the mailbox
 // opted into autoCreateLeadsSince, in which case a likely prospect writing in
-// becomes a new lead (see auto-lead.ts).
+// becomes a new lead (see auto-lead.ts). Incoming mail is first offered to
+// outreach (features/outreach/inbound.ts): answers to outreach mail are
+// linked even from an unknown address, bounces stop the sequence, and an
+// answer we can't place lands on the "unmatched" list.
 //
 // Runs with the service-role db (cron has no user); every write is scoped
 // by the account's workspaceId explicitly.
@@ -109,6 +120,7 @@ function htmlToText(html: string) {
 
 async function storeMessage(
   account: MailAccount,
+  accessToken: string,
   folder: Folder,
   m: GraphMessage,
 ): Promise<boolean> {
@@ -130,7 +142,42 @@ async function storeMessage(
     .map((a) => a.email)
     .filter((e) => e !== own);
 
-  let match = await matchContactByEmail(db, account.workspaceId, candidates);
+  const isHtml = m.body?.contentType?.toLowerCase() === "html";
+  const content = m.body?.content ?? "";
+  const textBody = isHtml ? htmlToText(content) : content;
+  const sentAt = new Date(
+    (folder.direction === "inbound" ? m.receivedDateTime : m.sentDateTime) ??
+      m.receivedDateTime ??
+      Date.now(),
+  );
+
+  const inbound: InboundMail | null =
+    folder.direction === "inbound" && from.email !== own
+      ? {
+          workspaceId: account.workspaceId,
+          graphId: m.id,
+          internetMessageId: m.internetMessageId,
+          conversationId: m.conversationId ?? null,
+          fromEmail: from.email,
+          fromName: from.name,
+          subject: m.subject ?? null,
+          text: textBody,
+          receivedAt: sentAt,
+        }
+      : null;
+  const outreachHit = inbound ? await classifyInbound(accessToken, inbound) : null;
+  if (outreachHit?.kind === "bounce" && inbound) {
+    // A delivery report, not a conversation: only outreach keeps it.
+    await recordBounce(inbound, outreachHit.outreach, outreachHit.address);
+    return false;
+  }
+
+  let match =
+    outreachHit?.kind === "reply" && outreachHit.outreach.contactId
+      ? { id: outreachHit.outreach.contactId, companyId: outreachHit.outreach.companyId }
+      : outreachHit?.kind === "seen" && outreachHit.contactId
+        ? await matchContactById(account.workspaceId, outreachHit.contactId)
+        : await matchContactByEmail(db, account.workspaceId, candidates);
   if (
     !match &&
     folder.direction === "inbound" &&
@@ -146,14 +193,15 @@ async function storeMessage(
       subject: m.subject ?? null,
     });
   }
-  if (!match) return false;
+  // An unplaced answer to outreach is kept without a contact, for you to
+  // assign; anything else from a stranger stays in Outlook only.
+  const unmatched = outreachHit?.kind === "unmatched" || (outreachHit?.kind === "seen" && !outreachHit.contactId);
+  if (!match && !unmatched) return false;
 
-  const isHtml = m.body?.contentType?.toLowerCase() === "html";
-  const content = m.body?.content ?? "";
   const readAt =
     folder.direction === "inbound" && m.isRead ? new Date() : null;
 
-  await db
+  const rows = await db
     .insert(emailMessages)
     .values({
       workspaceId: account.workspaceId,
@@ -166,17 +214,11 @@ async function storeMessage(
       toEmails: to.map((a) => a.email),
       ccEmails: cc.map((a) => a.email),
       subject: m.subject ?? null,
-      textBody: isHtml ? htmlToText(content) : content,
+      textBody,
       htmlBody: isHtml ? content : null,
-      sentAt: new Date(
-        (folder.direction === "inbound"
-          ? m.receivedDateTime
-          : m.sentDateTime) ??
-          m.receivedDateTime ??
-          Date.now(),
-      ),
-      contactId: match.id,
-      companyId: match.companyId,
+      sentAt,
+      contactId: match?.id ?? null,
+      companyId: match?.companyId ?? null,
       userId: folder.direction === "outbound" ? account.userId : null,
       readAt: folder.direction === "inbound" ? readAt : null,
       mailAccountId: account.id,
@@ -199,8 +241,25 @@ async function storeMessage(
             }
           : {}),
       },
-    });
+    })
+    .returning({ id: emailMessages.id });
+
+  const stored = rows[0];
+  if (stored && outreachHit?.kind === "reply") {
+    await recordReply(account.workspaceId, outreachHit.outreach, { id: stored.id, sentAt });
+  } else if (stored && outreachHit?.kind === "unmatched") {
+    await recordUnmatched(account.workspaceId, stored.id);
+  }
   return true;
+}
+
+async function matchContactById(workspaceId: string, contactId: string) {
+  const [row] = await db
+    .select({ id: contacts.id, companyId: contacts.companyId })
+    .from(contacts)
+    .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, contactId)))
+    .limit(1);
+  return row ?? null;
 }
 
 async function syncFolder(
@@ -219,7 +278,7 @@ async function syncFolder(
       ],
     });
     for (const m of res.value) {
-      if (await storeMessage(account, folder, m)) stored++;
+      if (await storeMessage(account, accessToken, folder, m)) stored++;
     }
 
     const next = res["@odata.nextLink"] ?? res["@odata.deltaLink"];
