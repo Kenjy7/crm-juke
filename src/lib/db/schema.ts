@@ -1280,6 +1280,8 @@ export const outreachSettings = pgTable("outreach_settings", {
   // Calendly (or similar) link the AI reply drafts point interested
   // leads at. Empty: the draft proposes two concrete moments instead.
   bookingUrl: text(),
+  // When the daily digest last went out, so it sends once per day.
+  lastDigestAt: timestamp({ withTimezone: true }),
   // Provinces cold mail may go to (PROVINCES in send-rules.ts).
   regions: text()
     .array()
