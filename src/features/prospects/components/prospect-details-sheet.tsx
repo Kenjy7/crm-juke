@@ -6,6 +6,7 @@ import {
   Mail,
   Phone,
   RotateCcw,
+  Send,
   ThumbsDown,
   ThumbsUp,
   UserPlus,
@@ -23,6 +24,7 @@ import {
 import { DismissMenu } from "@/features/prospects/components/dismiss-menu";
 import type { Fit } from "@/features/prospects/learning";
 import type { ProspectListItem } from "@/features/prospects/queries";
+import { WARM_THRESHOLD } from "@/features/prospects/warmth";
 import {
   DISMISS_REASON_LABELS,
   PROSPECT_ROW_SOURCE_LABELS,
@@ -143,6 +145,12 @@ function ProspectDetails({
               Open lead
             </Button>
           ) : null}
+          {p.status !== "dismissed" && (
+            <Button size="sm" variant="outline" render={<Link href={`/leads/outreach/${p.id}`} />}>
+              <Send className="size-4" />
+              Outreach
+            </Button>
+          )}
           {p.mapsUrl && (
             <Button
               size="sm"
@@ -175,6 +183,27 @@ function ProspectDetails({
                 .filter(Boolean)
                 .join(" — ")}
             </p>
+          </section>
+        )}
+
+        {p.warmth !== null && (
+          <section className="flex flex-col gap-1.5">
+            <h3 className="text-muted-foreground text-xs font-medium">
+              Warmth {p.warmth}
+              {p.warmth >= WARM_THRESHOLD ? " · warm" : ""}
+            </h3>
+            <ul className="flex flex-col gap-1">
+              {(p.warmthReasons ?? []).map((r) => (
+                <li key={r.text} className="flex items-start gap-1.5 text-sm">
+                  {r.positive ? (
+                    <ThumbsUp className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <ThumbsDown className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                  )}
+                  {r.text}
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, RotateCcw, ThumbsDown, ThumbsUp, UserPlus, X } from "lucide-react";
+import { ExternalLink, Flame, RotateCcw, ThumbsDown, ThumbsUp, UserPlus, X } from "lucide-react";
 import { useAction } from "next-safe-action/hooks";
 import Link from "next/link";
 import { useState } from "react";
@@ -31,6 +31,7 @@ import {
   PROSPECT_ROW_SOURCE_LABELS,
   type DismissReason,
 } from "@/features/prospects/schemas";
+import { WARM_THRESHOLD } from "@/features/prospects/warmth";
 import { cn } from "@/lib/utils";
 
 const dateFormatter = new Intl.DateTimeFormat("nl-BE", {
@@ -67,6 +68,54 @@ function FitCell({ fit }: { fit: Fit | undefined }) {
             <ThumbsDown className="mt-0.5 size-3 shrink-0 text-amber-600" />
           )}
           {h.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function WarmthCell({ prospect: p, fit }: { prospect: ProspectListItem["prospect"]; fit: Fit | undefined }) {
+  if (p.warmth === null) {
+    // Not researched yet: what the learner thinks, if anything.
+    return (
+      <div className="flex flex-col gap-1">
+        <FitCell fit={fit} />
+        <span className="text-muted-foreground text-xs">
+          {p.warmthReasons?.[0]?.text ?? "Not checked yet"}
+        </span>
+      </div>
+    );
+  }
+  const tone =
+    p.warmth >= WARM_THRESHOLD
+      ? "bg-orange-500/15 text-orange-700 dark:text-orange-400"
+      : p.warmth >= 40
+        ? "bg-muted text-foreground"
+        : "bg-muted text-muted-foreground";
+  return (
+    <div className="flex max-w-60 flex-col gap-1">
+      <span
+        className={cn(
+          "inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums",
+          tone,
+        )}
+        title="Warmth: fit, reachability, pain points and activity, 0 to 100"
+      >
+        {p.warmth >= WARM_THRESHOLD && <Flame className="size-3" />}
+        {p.warmth}
+        {p.warmth >= WARM_THRESHOLD ? " · warm" : ""}
+      </span>
+      {(p.warmthReasons ?? []).slice(0, 3).map((r) => (
+        <span
+          key={r.text}
+          className="text-muted-foreground flex items-start gap-1 whitespace-normal text-xs"
+        >
+          {r.positive ? (
+            <ThumbsUp className="mt-0.5 size-3 shrink-0 text-emerald-600" />
+          ) : (
+            <ThumbsDown className="mt-0.5 size-3 shrink-0 text-amber-600" />
+          )}
+          {r.text}
         </span>
       ))}
     </div>
@@ -122,7 +171,7 @@ export function ProspectsTable({
     },
   });
   const busy = add.isExecuting || dismiss.isExecuting || restore.isExecuting;
-  const showFit = reviewable && fits !== undefined;
+  const showFit = reviewable;
   const dismissIds = (ids: string[]) => (reason: DismissReason, note: string | null) =>
     dismiss.execute({ ids, reason, note });
 
@@ -142,7 +191,7 @@ export function ProspectsTable({
                   />
                 </TableHead>
               )}
-              {showFit && <TableHead>Fit</TableHead>}
+              {showFit && <TableHead>Warmth</TableHead>}
               <TableHead>Business</TableHead>
               <TableHead>Contact</TableHead>
               <TableHead>Location</TableHead>
@@ -164,7 +213,7 @@ export function ProspectsTable({
                 )}
                 {showFit && (
                   <TableCell className="align-top">
-                    <FitCell fit={fits[p.id]} />
+                    <WarmthCell prospect={p} fit={fits?.[p.id]} />
                   </TableCell>
                 )}
                 <TableCell className="max-w-64">

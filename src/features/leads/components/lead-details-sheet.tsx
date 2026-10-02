@@ -16,6 +16,7 @@ import {
 } from "@/features/lead-forms/schemas";
 import { LeadActionsMenu } from "@/features/leads/components/lead-actions-menu";
 import { LeadStatusBadge } from "@/features/leads/components/lead-status-badge";
+import { SequenceBadge } from "@/features/outreach/components/sequence-badge";
 import type { LeadListItem } from "@/features/leads/queries";
 import type { LeadStatus } from "@/features/leads/schemas";
 
@@ -54,7 +55,7 @@ export function LeadDetailsSheet({
 }
 
 function LeadDetails({ lead }: { lead: LeadListItem }) {
-  const { contact: c, companyName, formName, submission } = lead;
+  const { contact: c, companyName, formName, submission, outreach } = lead;
   const name = [c.firstName, c.lastName].filter(Boolean).join(" ");
   const status = (c.leadStatus ?? "new") as LeadStatus;
   const message = submission?.message?.trim();
@@ -72,6 +73,7 @@ function LeadDetails({ lead }: { lead: LeadListItem }) {
         </SheetDescription>
         <div className="flex items-center gap-2 pt-1">
           <LeadStatusBadge status={status} />
+          {outreach && <SequenceBadge summary={outreach} />}
           <div className="ml-auto">
             <LeadActionsMenu id={c.id} name={name} status={status} />
           </div>
@@ -121,6 +123,16 @@ function LeadDetails({ lead }: { lead: LeadListItem }) {
               "—"
             )}
           </dd>
+          {outreach && (
+            <>
+              <dt className="text-muted-foreground">Contact moments</dt>
+              <dd>
+                {outreach.contactMoments}
+                {outreach.lastContactAt &&
+                  ` · last ${dateFormatter.format(outreach.lastContactAt)}`}
+              </dd>
+            </>
+          )}
           {extra.map(([key, value]) => (
             <Row
               key={key}

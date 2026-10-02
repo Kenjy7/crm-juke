@@ -28,6 +28,8 @@ export async function completeJson(opts: {
   system: string;
   user: string;
   maxTokens: number;
+  /** 0 for repeatable analysis; omit for the model default. */
+  temperature?: number;
 }): Promise<string> {
   if (!env.OPENAI_API_KEY) throw new OpenAiUnavailableError();
 
@@ -40,6 +42,7 @@ export async function completeJson(opts: {
     body: JSON.stringify({
       model: OPENAI_MODEL,
       max_completion_tokens: opts.maxTokens,
+      ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: opts.system },

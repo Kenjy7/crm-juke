@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   companies,
@@ -7,6 +7,7 @@ import {
   prospectSearches,
   type ProspectSearch,
 } from "@/lib/db/schema";
+import { exclusionReason } from "./filters";
 import {
   googleSearchConfigSchema,
   kboSearchConfigSchema,
@@ -34,39 +35,81 @@ function domainOf(url: string | null | undefined) {
     .split("/")[0]!;
 }
 
+// Mail providers: a shared gmail.com says nothing about the business.
+const FREE_MAIL =
+  /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|icloud|me|telenet|skynet|proximus|scarlet|pandora|base|mail|gmx|protonmail|proton|edpnet|orange|voo|belgacom|wp)\./;
+
+const emailDomain = (email: string | null | undefined) => {
+  const d = email?.split("@")[1]?.trim().toLowerCase() ?? "";
+  return d && !FREE_MAIL.test(d) ? d : "";
+};
+
 /**
- * What the CRM already knows, so a search doesn't suggest existing
- * companies: VAT numbers, website domains and names.
+ * Businesses a search must never suggest: everything already in the CRM
+ * (also deleted companies) and every prospect that was ever dismissed,
+ * from any source. Matched on VAT number, website or mail domain, mail
+ * address, phone and name, so the same owner's second company (same
+ * domain) is caught too.
+ *
+ * A rejected business only comes back when *they* show a warm signal:
+ * mailing us (auto-lead), filling in a form, or you adding it by hand as
+ * research. None of those go through saved searches.
  */
-async function loadKnownCompanies(workspaceId: string) {
-  const rows = await db
-    .select({
-      name: companies.name,
-      website: companies.website,
-      vatNumber: companies.vatNumber,
-    })
-    .from(companies)
-    .where(and(eq(companies.workspaceId, workspaceId), isNull(companies.deletedAt)));
+async function loadBlocked(workspaceId: string) {
+  const [companyRows, dismissedRows] = await Promise.all([
+    db
+      .select({
+        name: companies.name,
+        website: companies.website,
+        vatNumber: companies.vatNumber,
+        email: companies.email,
+        phone: companies.phone,
+      })
+      .from(companies)
+      // Deleted companies included: deleting one shouldn't invite it back.
+      .where(eq(companies.workspaceId, workspaceId)),
+    db
+      .select({
+        name: prospects.name,
+        website: prospects.website,
+        vatNumber: prospects.vatNumber,
+        email: prospects.email,
+        phone: prospects.phone,
+      })
+      .from(prospects)
+      .where(and(eq(prospects.workspaceId, workspaceId), eq(prospects.status, "dismissed"))),
+  ]);
+  const rows = [...companyRows, ...dismissedRows];
   return {
     vat: new Set(rows.map((r) => digits(r.vatNumber)).filter(Boolean)),
-    domains: new Set(rows.map((r) => domainOf(r.website)).filter(Boolean)),
+    domains: new Set(
+      rows.flatMap((r) => [domainOf(r.website), emailDomain(r.email)]).filter(Boolean),
+    ),
+    emails: new Set(rows.map((r) => r.email?.trim().toLowerCase() ?? "").filter(Boolean)),
+    // Last 9 digits: +32 475… and 0475… are the same number.
+    phones: new Set(rows.map((r) => digits(r.phone).slice(-9)).filter((p) => p.length === 9)),
     names: new Set(rows.map((r) => r.name.trim().toLowerCase())),
   };
 }
 
-type Known = Awaited<ReturnType<typeof loadKnownCompanies>>;
+type Blocked = Awaited<ReturnType<typeof loadBlocked>>;
 
-function isKnown(p: FoundProspect, known: Known) {
-  if (p.vatNumber && known.vat.has(digits(p.vatNumber))) return true;
-  const d = domainOf(p.website);
-  if (d && known.domains.has(d)) return true;
-  return known.names.has(p.name.trim().toLowerCase());
+function isBlocked(p: FoundProspect, b: Blocked) {
+  if (p.vatNumber && b.vat.has(digits(p.vatNumber))) return true;
+  const site = domainOf(p.website);
+  if (site && b.domains.has(site)) return true;
+  const mailDomain = emailDomain(p.email);
+  if (mailDomain && b.domains.has(mailDomain)) return true;
+  if (p.email && b.emails.has(p.email.trim().toLowerCase())) return true;
+  const phone = digits(p.phone).slice(-9);
+  if (phone.length === 9 && b.phones.has(phone)) return true;
+  return b.names.has(p.name.trim().toLowerCase());
 }
 
 async function storeFound(search: ProspectSearch, found: FoundProspect[]) {
   if (found.length === 0) return 0;
-  const known = await loadKnownCompanies(search.workspaceId);
-  const fresh = found.filter((p) => !isKnown(p, known));
+  const blocked = await loadBlocked(search.workspaceId);
+  const fresh = found.filter((p) => !isBlocked(p, blocked) && !exclusionReason(p));
   if (fresh.length === 0) return 0;
   const inserted = await db
     .insert(prospects)
@@ -158,7 +201,9 @@ export async function runDueProspectSearches() {
         ),
       ),
     )
-    .orderBy(asc(prospectSearches.lastRunAt));
+    // Never-run searches first: with plain ascending order Postgres puts
+    // them last, behind KBO scans that use up every run's budget.
+    .orderBy(sql`${prospectSearches.lastRunAt} asc nulls first`);
 
   const results = [];
   for (const search of due) {

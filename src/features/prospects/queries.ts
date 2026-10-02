@@ -1,14 +1,16 @@
 import "server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
-import { contacts, prospects, prospectSearches } from "@/lib/db/schema";
+import { prospects, prospectSearches } from "@/lib/db/schema";
 import {
   buildModel,
   scoreProspect,
   suggestImprovements,
   type Fit,
 } from "./learning";
+import { selectReviewHistory } from "./history";
+import { WARM_THRESHOLD } from "./warmth";
 import { DISMISS_REASON_LABELS, type ProspectStatus } from "./schemas";
 
 export async function listProspectSearches() {
@@ -25,6 +27,8 @@ export async function listProspectSearches() {
 export async function listProspects(opts: {
   status: ProspectStatus;
   searchId?: string;
+  /** Only prospects the warm check found warm. */
+  warmOnly?: boolean;
 }) {
   const { userId, workspaceId } = await requireWorkspace();
   return withRLS(userId, (tx) => {
@@ -33,6 +37,7 @@ export async function listProspects(opts: {
       eq(prospects.status, opts.status),
     ];
     if (opts.searchId) filters.push(eq(prospects.searchId, opts.searchId));
+    if (opts.warmOnly) filters.push(gte(prospects.warmth, WARM_THRESHOLD));
     return tx
       .select({
         prospect: prospects,
@@ -41,7 +46,9 @@ export async function listProspects(opts: {
       .from(prospects)
       .leftJoin(prospectSearches, eq(prospectSearches.id, prospects.searchId))
       .where(and(...filters))
-      .orderBy(desc(prospects.createdAt))
+      // Warmest first; unchecked ones after, newest first. The limit keeps
+      // the checked ones in view however many unchecked pile up.
+      .orderBy(sql`${prospects.warmth} desc nulls last`, desc(prospects.createdAt))
       .limit(500);
   });
 }
@@ -57,39 +64,24 @@ export async function countProspectsByStatus(): Promise<Record<string, number>> 
       .where(eq(prospects.workspaceId, workspaceId))
       .groupBy(prospects.status),
   );
-  return Object.fromEntries(rows.map((r) => [r.status, r.count]));
-}
-
-// Enough to learn from without loading a workspace's whole history.
-const HISTORY_LIMIT = 3000;
-
-async function loadReviewHistory() {
-  const { userId, workspaceId } = await requireWorkspace();
-  return withRLS(userId, (tx) =>
+  const [warm] = await withRLS(userId, (tx) =>
     tx
-      .select({
-        status: prospects.status,
-        dismissReason: prospects.dismissReason,
-        leadStatus: contacts.leadStatus,
-        searchId: prospects.searchId,
-        category: prospects.category,
-        city: prospects.city,
-        postalCode: prospects.postalCode,
-        website: prospects.website,
-        phone: prospects.phone,
-        email: prospects.email,
-      })
+      .select({ count: sql<number>`count(*)::int` })
       .from(prospects)
-      .leftJoin(contacts, eq(contacts.id, prospects.contactId))
       .where(
         and(
           eq(prospects.workspaceId, workspaceId),
-          inArray(prospects.status, ["added", "dismissed"]),
+          eq(prospects.status, "new"),
+          gte(prospects.warmth, WARM_THRESHOLD),
         ),
-      )
-      .orderBy(desc(sql`coalesce(${prospects.reviewedAt}, ${prospects.updatedAt})`))
-      .limit(HISTORY_LIMIT),
-  ) as Promise<Parameters<typeof buildModel>[0]>;
+      ),
+  );
+  return { ...Object.fromEntries(rows.map((r) => [r.status, r.count])), warm: warm?.count ?? 0 };
+}
+
+async function loadReviewHistory() {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, (tx) => selectReviewHistory(tx, workspaceId));
 }
 
 /**
@@ -100,7 +92,9 @@ export async function getProspectLearning(
   toScore: ProspectListItem[],
   searches: Awaited<ReturnType<typeof listProspectSearches>>,
 ) {
-  const history = await loadReviewHistory();
+  // What the finder filtered out itself isn't your judgement; leave it out
+  // of the counts and the advice as well as the model.
+  const history = (await loadReviewHistory()).filter((r) => r.dismissReason !== "auto_filtered");
   const model = buildModel(history);
   const searchNames = new Map(searches.map((s) => [s.id, s.name]));
 

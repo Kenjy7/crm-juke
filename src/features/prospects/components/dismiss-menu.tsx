@@ -26,7 +26,7 @@ import {
   type DismissReason,
 } from "@/features/prospects/schemas";
 
-const QUICK_REASONS = DISMISS_REASONS.filter((r) => r !== "other");
+const QUICK_REASONS = DISMISS_REASONS.filter((r) => r !== "other" && r !== "auto_filtered");
 
 /**
  * Dismiss with one click on a reason. The reason is what the finder

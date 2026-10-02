@@ -1171,6 +1171,12 @@ export const prospects = pgTable(
     dismissReason: text(),
     dismissNote: text(),
     reviewedAt: timestamp({ withTimezone: true }),
+    // The automatic warm check (features/prospects/qualify.ts): 0–100, how
+    // likely this is a reachable business with work Juke can take over,
+    // and the reasons behind it in plain words. Null until checked.
+    warmth: integer(),
+    warmthReasons: jsonb().$type<{ positive: boolean; text: string }[]>(),
+    qualifiedAt: timestamp({ withTimezone: true }),
     companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
     contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
     ...address,
@@ -1183,6 +1189,109 @@ export const prospects = pgTable(
       t.externalId,
     ),
     index().on(t.workspaceId, t.status),
+    index().on(t.workspaceId, t.status, t.warmth),
+  ],
+);
+
+// Outreach on one prospect: what we found out about the business
+// (website, KBO, Google), the AI's read of it, and the mail you approve and
+// send. At most one per prospect. `step` is the mail being drafted or sent
+// next: 0 the first mail, 1 and 2 the follow-ups. Shapes of the jsonb
+// columns live in features/outreach/schemas.ts.
+export const outreach = pgTable(
+  "outreach",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    prospectId: uuid()
+      .notNull()
+      .references(() => prospects.id, { onDelete: "cascade" }),
+    // The lead the mail went to; set when the first mail is sent.
+    contactId: uuid().references(() => contacts.id, { onDelete: "set null" }),
+    status: text()
+      .$type<"enriched" | "skipped" | "draft_ready" | "sent" | "replied" | "opted_out" | "no_reply">()
+      .notNull()
+      .default("enriched"),
+    enrichment: jsonb().$type<Record<string, unknown>>(),
+    enrichedAt: timestamp({ withTimezone: true }),
+    analysis: jsonb().$type<Record<string, unknown>>(),
+    score: integer(),
+    sector: text(),
+    analyzedAt: timestamp({ withTimezone: true }),
+    contactName: text(),
+    recipientEmail: text(),
+    salutation: text().$type<"u" | "jullie">().notNull().default("u"),
+    step: integer().notNull().default(0),
+    subject: text(),
+    body: text(),
+    // The first mail as it went out; follow-ups build on it.
+    firstSubject: text(),
+    firstBody: text(),
+    firstSentAt: timestamp({ withTimezone: true }),
+    lastSentAt: timestamp({ withTimezone: true }),
+    // Where the mail sequence stands. `status` above tracks the research
+    // and draft work; this tracks the sequence once mail goes out, so a
+    // reply can pause it without losing where the draft was.
+    sequenceStatus: text()
+      .$type<"not_started" | "active" | "paused" | "answered" | "completed" | "stopped">()
+      .notNull()
+      .default("not_started"),
+    // What to do next with this lead, and when.
+    nextActionAt: timestamp({ withTimezone: true }),
+    nextActionType: text().$type<"follow_up" | "recontact" | "call" | "linkedin" | "review">(),
+    repliedAt: timestamp({ withTimezone: true }),
+    optedOutAt: timestamp({ withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("outreach_prospect_unique").on(t.prospectId),
+    index().on(t.workspaceId, t.status),
+    index().on(t.workspaceId, t.sequenceStatus, t.nextActionAt),
+  ],
+);
+
+// Every contact moment with a lead, in and out, on any channel: the mail
+// history and the counter both read from here. Mail rows point at the
+// email_messages row the inbox shows, so the text isn't the only copy that
+// matters there. A lead's number of contact moments is the count of
+// outgoing, sent rows; it's never stored separately.
+export const outreachMessages = pgTable(
+  "outreach_messages",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // The lead. Null only for a draft written before the lead existed.
+    contactId: uuid().references(() => contacts.id, { onDelete: "cascade" }),
+    outreachId: uuid().references(() => outreach.id, { onDelete: "set null" }),
+    direction: text().$type<"out" | "in">().notNull(),
+    channel: text().$type<"email" | "phone" | "linkedin">().notNull().default("email"),
+    status: text()
+      .$type<"draft" | "approved" | "sent" | "failed" | "received">()
+      .notNull(),
+    subject: text(),
+    body: text(),
+    messageId: text(),
+    inReplyTo: text(),
+    sentAt: timestamp({ withTimezone: true }),
+    // 1, 2, 3: which mail of the sequence this is. Null outside a sequence.
+    step: integer(),
+    // For incoming messages: how the reply was classified (interest, out of
+    // office, …). Null until classified.
+    category: text(),
+    error: text(),
+    emailMessageId: uuid().references(() => emailMessages.id, { onDelete: "set null" }),
+    userId: uuid(),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.workspaceId, t.contactId, t.sentAt),
+    index().on(t.outreachId, t.sentAt),
+    uniqueIndex("outreach_messages_email_message_unique").on(t.emailMessageId),
+    uniqueIndex("outreach_messages_workspace_message_id_unique").on(t.workspaceId, t.messageId),
   ],
 );
 
@@ -1889,6 +1998,8 @@ export type Contact = typeof contacts.$inferSelect;
 export type MailAccount = typeof mailAccounts.$inferSelect;
 export type ProspectSearch = typeof prospectSearches.$inferSelect;
 export type Prospect = typeof prospects.$inferSelect;
+export type Outreach = typeof outreach.$inferSelect;
+export type OutreachMessage = typeof outreachMessages.$inferSelect;
 export type Deal = typeof deals.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type Note = typeof notes.$inferSelect;

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { requireUser } from "@/lib/auth";
+import { requireUser, requireWorkspace } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import {
   companies,
@@ -8,6 +8,7 @@ import {
   leadForms,
   leadSubmissions,
 } from "@/lib/db/schema";
+import { getOutreachSummaries } from "@/features/outreach/messages";
 import type { LeadStatus } from "./schemas";
 
 /**
@@ -18,8 +19,8 @@ import type { LeadStatus } from "./schemas";
 export async function listLeads(
   opts: { status?: LeadStatus; source?: string; formId?: string } = {},
 ) {
-  const user = await requireUser();
-  return withRLS(user.id, async (tx) => {
+  const { userId, workspaceId } = await requireWorkspace();
+  return withRLS(userId, async (tx) => {
     const filters = [isNull(contacts.deletedAt), isNotNull(contacts.leadStatus)];
     if (opts.status) filters.push(eq(contacts.leadStatus, opts.status));
     if (opts.source) filters.push(eq(contacts.leadSource, opts.source));
@@ -63,9 +64,13 @@ export async function listLeads(
       }
     }
 
+    // Mail counter and next step, for the "2/3 · next 8 Oct" badge.
+    const outreach = await getOutreachSummaries(tx, workspaceId, ids);
+
     return rows.map((r) => ({
       ...r,
       submission: byContact.get(r.contact.id) ?? null,
+      outreach: outreach.get(r.contact.id) ?? null,
     }));
   });
 }

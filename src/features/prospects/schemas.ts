@@ -32,6 +32,9 @@ export const DISMISS_REASONS = [
   "closed",
   "known",
   "other",
+  // Set by the finder itself (holdings, management companies), never
+  // picked by hand, so it teaches the learner nothing.
+  "auto_filtered",
 ] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
 
@@ -45,6 +48,7 @@ export const DISMISS_REASON_LABELS: Record<DismissReason, string> = {
   closed: "Closed or inactive",
   known: "Already known / customer",
   other: "Other",
+  auto_filtered: "Filtered out automatically",
 };
 
 export const googleSearchConfigSchema = z.object({

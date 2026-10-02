@@ -13,6 +13,7 @@ import {
 import { LeadDetailsSheet } from "@/features/leads/components/lead-details-sheet";
 import { LeadActionsMenu } from "@/features/leads/components/lead-actions-menu";
 import { LeadStatusBadge } from "@/features/leads/components/lead-status-badge";
+import { SequenceBadge } from "@/features/outreach/components/sequence-badge";
 import type { LeadListItem } from "@/features/leads/queries";
 import type { LeadStatus } from "@/features/leads/schemas";
 
@@ -33,6 +34,7 @@ export function LeadsTable({ rows }: { rows: LeadListItem[] }) {
           <TableRow>
             <TableHead>Name</TableHead>
             <TableHead>Status</TableHead>
+            <TableHead>Outreach</TableHead>
             <TableHead>Company</TableHead>
             <TableHead>Email</TableHead>
             <TableHead>Source</TableHead>
@@ -41,7 +43,7 @@ export function LeadsTable({ rows }: { rows: LeadListItem[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map(({ contact: c, companyName, formName }) => {
+          {rows.map(({ contact: c, companyName, formName, outreach }) => {
             const name = [c.firstName, c.lastName].filter(Boolean).join(" ");
             return (
               <TableRow key={c.id}>
@@ -57,6 +59,13 @@ export function LeadsTable({ rows }: { rows: LeadListItem[] }) {
                 <TableCell>
                   {c.leadStatus && (
                     <LeadStatusBadge status={c.leadStatus as LeadStatus} />
+                  )}
+                </TableCell>
+                <TableCell>
+                  {outreach ? (
+                    <SequenceBadge summary={outreach} />
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
                   )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">

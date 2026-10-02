@@ -75,6 +75,7 @@ const BLAMES: Record<DismissReason, Trait[]> = {
   // About this one business, not about a pattern.
   closed: [],
   known: [],
+  auto_filtered: [],
 };
 
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();

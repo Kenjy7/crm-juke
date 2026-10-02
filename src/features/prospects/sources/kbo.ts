@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "@/env";
+import { exclusionReason } from "../filters";
 import type { KboSearchConfig } from "../schemas";
 import { ProspectSourceError, type FoundProspect, type SourceBatch } from "./types";
 
@@ -57,14 +58,25 @@ export function isKboConfigured() {
   return Boolean(env.CBEAPI_KEY);
 }
 
+// What the company mainly does. A side activity on paper (a holding that
+// also lists "management advice") says little about who they are, so a
+// search only matches on this. Older records don't mark one; then every
+// activity counts.
+function mainActivities(c: CbeCompany) {
+  const all = c.nace_activities ?? [];
+  const main = all.filter((a) => a.classification === "main");
+  return main.length > 0 ? main : all;
+}
+
 function matches(c: CbeCompany, config: KboSearchConfig, cutoff: string | null) {
   if (c.status && c.status !== "active") return false;
   if (cutoff && (!c.start_date || c.start_date < cutoff)) return false;
+  const main = mainActivities(c);
+  const name = (c.commercial_name || c.denomination || "").trim();
+  if (exclusionReason({ name, category: null, mainNace: main.map((a) => a.code) })) return false;
   if (config.naceCodes.length === 0) return true;
   // Prefix match, so "96" covers every 96xxx activity.
-  return (c.nace_activities ?? []).some((a) =>
-    config.naceCodes.some((code) => a.code.startsWith(code)),
-  );
+  return main.some((a) => config.naceCodes.some((code) => a.code.startsWith(code)));
 }
 
 function description(d: string | string[] | undefined) {
@@ -73,9 +85,7 @@ function description(d: string | string[] | undefined) {
 
 function toProspect(c: CbeCompany): FoundProspect {
   const a = c.address ?? {};
-  const main =
-    c.nace_activities?.find((n) => n.classification === "main") ??
-    c.nace_activities?.[0];
+  const main = mainActivities(c)[0];
   const web = c.contact_infos?.web?.trim() || null;
   return {
     externalId: c.cbe_number,

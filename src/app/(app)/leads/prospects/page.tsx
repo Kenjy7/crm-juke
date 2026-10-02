@@ -8,6 +8,7 @@ import { LearningPanel } from "@/features/prospects/components/learning-panel";
 import { ProspectsTable } from "@/features/prospects/components/prospects-table";
 import { SearchDialog } from "@/features/prospects/components/search-dialog";
 import { SearchesList } from "@/features/prospects/components/searches-list";
+import { WarmCheckButton } from "@/features/prospects/components/warm-check-button";
 import {
   countProspectsByStatus,
   getProspectLearning,
@@ -27,19 +28,25 @@ const STATUS_LABELS: Record<ProspectStatus, string> = {
   dismissed: "Dismissed",
 };
 
+// "warm" is a view on the prospects to review, not a status of its own.
+type View = ProspectStatus | "warm";
+
 export default async function ProspectsPage({
   searchParams,
 }: {
   searchParams: Promise<{ status?: string; sort?: string }>;
 }) {
   const params = await searchParams;
-  const status: ProspectStatus =
-    PROSPECT_STATUSES.find((s) => s === params.status) ?? "new";
+  const view: View =
+    params.status === "warm"
+      ? "warm"
+      : (PROSPECT_STATUSES.find((s) => s === params.status) ?? "new");
+  const status: ProspectStatus = view === "warm" ? "new" : view;
   const sortByNewest = params.sort === "newest";
 
   const [searches, listed, counts] = await Promise.all([
     listProspectSearches(),
-    listProspects({ status }),
+    listProspects({ status, warmOnly: view === "warm" }),
     countProspectsByStatus(),
   ]);
   const learning = await getProspectLearning(
@@ -47,14 +54,18 @@ export default async function ProspectsPage({
     searches,
   );
   const fits = Object.fromEntries(learning.fits);
-  // Best fit first, so the review starts with the likeliest leads.
+  // Warmest first (the list comes sorted that way), then the unchecked
+  // ones by learned fit, so the review starts with the likeliest leads.
   const rows =
-    status === "new" && learning.ready && !sortByNewest
-      ? [...listed].sort(
-          (a, b) =>
-            (fits[b.prospect.id]?.score ?? -1) - (fits[a.prospect.id]?.score ?? -1),
-        )
-      : listed;
+    status !== "new"
+      ? listed
+      : sortByNewest
+        ? [...listed].sort((a, b) => b.prospect.createdAt.getTime() - a.prospect.createdAt.getTime())
+        : [...listed].sort(
+            (a, b) =>
+              (b.prospect.warmth ?? -1) - (a.prospect.warmth ?? -1) ||
+              (fits[b.prospect.id]?.score ?? -1) - (fits[a.prospect.id]?.score ?? -1),
+          );
 
   const configured = {
     google_places: isGooglePlacesConfigured(),
@@ -66,12 +77,16 @@ export default async function ProspectsPage({
   // so only show the onboarding state when there is nothing at all.
   const isEmpty = searches.length === 0 && totalProspects === 0;
 
-  const tabs: FilterTab[] = PROSPECT_STATUSES.map((s) => ({
-    value: s,
-    label: STATUS_LABELS[s],
-    href: s === "new" ? "/leads/prospects" : `/leads/prospects?status=${s}`,
-    count: counts[s] ?? 0,
-  }));
+  const tabs: FilterTab[] = [
+    { value: "new", label: STATUS_LABELS.new, href: "/leads/prospects", count: counts.new ?? 0 },
+    { value: "warm", label: "Warm", href: "/leads/prospects?status=warm", count: counts.warm ?? 0 },
+    ...(["added", "dismissed"] as const).map((s) => ({
+      value: s,
+      label: STATUS_LABELS[s],
+      href: `/leads/prospects?status=${s}`,
+      count: counts[s] ?? 0,
+    })),
+  ];
 
   const newSearch = (
     <SearchDialog configured={configured}>
@@ -88,7 +103,14 @@ export default async function ProspectsPage({
         eyebrow="Leads"
         title="Prospects"
         description="Businesses found on Google Maps and in the KBO. Review them here — only the ones you add become leads."
-        actions={isEmpty ? undefined : newSearch}
+        actions={
+          isEmpty ? undefined : (
+            <>
+              <WarmCheckButton />
+              {newSearch}
+            </>
+          )
+        }
       />
 
       {isEmpty ? (
@@ -106,21 +128,27 @@ export default async function ProspectsPage({
           <LearningPanel learning={learning} />
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <FilterTabs items={tabs} active={status} />
-              {status === "new" && learning.ready && rows.length > 1 && (
+              <FilterTabs items={tabs} active={view} />
+              {status === "new" && rows.length > 1 && (
                 <p className="text-muted-foreground text-xs">
                   Sorted by{" "}
                   {sortByNewest ? (
                     <>
                       newest ·{" "}
-                      <Link href="/leads/prospects" className="underline">
-                        sort by best fit
+                      <Link
+                        href={view === "warm" ? "/leads/prospects?status=warm" : "/leads/prospects"}
+                        className="underline"
+                      >
+                        sort by warmth
                       </Link>
                     </>
                   ) : (
                     <>
-                      best fit ·{" "}
-                      <Link href="/leads/prospects?sort=newest" className="underline">
+                      warmth ·{" "}
+                      <Link
+                        href={`/leads/prospects?${view === "warm" ? "status=warm&" : ""}sort=newest`}
+                        className="underline"
+                      >
                         sort by newest
                       </Link>
                     </>
@@ -131,14 +159,18 @@ export default async function ProspectsPage({
             {rows.length === 0 ? (
               <EmptyStateInline
                 title={
-                  status === "new"
-                    ? "Nothing to review right now."
-                    : `No ${STATUS_LABELS[status].toLowerCase()} prospects.`
+                  view === "warm"
+                    ? "No warm prospects yet."
+                    : status === "new"
+                      ? "Nothing to review right now."
+                      : `No ${STATUS_LABELS[status].toLowerCase()} prospects.`
                 }
                 description={
-                  status === "new"
-                    ? "Run a search, or wait for the weekly run."
-                    : undefined
+                  view === "warm"
+                    ? "The warm check researches new prospects every hour, or run it now."
+                    : status === "new"
+                      ? "Run a search, or wait for the weekly run."
+                      : undefined
                 }
               />
             ) : (

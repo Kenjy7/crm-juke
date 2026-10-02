@@ -1,4 +1,4 @@
-import { KanbanSquare, List, Plus, Radar, UserPlus } from "lucide-react";
+import { KanbanSquare, List, Plus, Radar, UserPlus, Send } from "lucide-react";
 import Link from "next/link";
 import { EmptyState, EmptyStateInline } from "@/components/app/empty-state";
 import { FilterTabs, type FilterTab } from "@/components/app/filter-tabs";
@@ -94,6 +94,14 @@ export default async function LeadsPage({
             >
               <Radar className="size-4" />
               Prospects
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link href="/leads/outreach" />}
+            >
+              <Send className="size-4" />
+              Outreach
             </Button>
             <Button
               variant="outline"

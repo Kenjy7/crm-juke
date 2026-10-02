@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink, Mail, Pencil, Phone } from "lucide-react";
+import { ArrowLeft, ExternalLink, Mail, Pencil, Phone, Send } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,8 @@ import { listMeetingsFor } from "@/features/meetings/queries";
 import { ContactMarketingCard } from "@/features/marketing/components/contact-marketing-card";
 import { listContactCampaignActivity } from "@/features/campaigns/queries";
 import { listEnrollmentsForContact } from "@/features/sequences/queries";
+import { OutreachTimeline } from "@/features/outreach/components/outreach-timeline";
+import { findProspectForContact, listLeadMessages } from "@/features/outreach/queries";
 import { EntityTags } from "@/features/tags/components/entity-tags";
 import { isApolloConfigured } from "@/lib/apollo";
 import { HistoryCard } from "@/features/history/components/history-card";
@@ -59,6 +61,8 @@ export default async function ContactDetailPage({
     meetings,
     campaignActivity,
     enrollments,
+    prospectId,
+    outreachMessages,
   ] = await Promise.all([
     listHistoryFor({ contactId: contact.id }),
     listActivitiesFor("contact", contact.id),
@@ -68,7 +72,11 @@ export default async function ContactDetailPage({
     listMeetingsFor({ contactId: contact.id }),
     listContactCampaignActivity(contact.id),
     listEnrollmentsForContact(contact.id),
+    findProspectForContact(contact.id),
+    listLeadMessages(contact.id),
   ]);
+  // Leads get the outreach history tab even before the first contact moment.
+  const showOutreach = outreachMessages.length > 0 || contact.leadStatus !== null;
   const fullName = [contact.firstName, contact.lastName]
     .filter(Boolean)
     .join(" ");
@@ -125,6 +133,16 @@ export default async function ContactDetailPage({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {prospectId && (
+              <Button
+                variant="outline"
+                size="sm"
+                render={<Link href={`/leads/outreach/${prospectId}`} />}
+              >
+                <Send className="size-4" />
+                Outreach
+              </Button>
+            )}
             <EmailComposer
               contactId={contact.id}
               companyId={contact.companyId ?? undefined}
@@ -162,6 +180,12 @@ export default async function ContactDetailPage({
           <TabsTrigger value="history">
             History {history.length > 0 && `(${history.length})`}
           </TabsTrigger>
+          {showOutreach && (
+            <TabsTrigger value="outreach">
+              Outreach{" "}
+              {outreachMessages.length > 0 && `(${outreachMessages.length})`}
+            </TabsTrigger>
+          )}
           <TabsTrigger value="emails">
             Emails {emails.length > 0 && `(${emails.length})`}
           </TabsTrigger>
@@ -280,6 +304,16 @@ export default async function ContactDetailPage({
             items={history}
           />
         </TabsContent>
+
+        {showOutreach && (
+          <TabsContent value="outreach" className="mt-4">
+            <Card>
+              <CardContent className="p-4">
+                <OutreachTimeline messages={outreachMessages} />
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
 
         <TabsContent value="emails" className="mt-4">
           <Card>

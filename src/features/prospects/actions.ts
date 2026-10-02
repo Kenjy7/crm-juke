@@ -2,17 +2,12 @@
 
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { logActivity } from "@/lib/activity";
-import { companies, contacts, prospects, prospectSearches } from "@/lib/db/schema";
+import { prospects, prospectSearches } from "@/lib/db/schema";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
+import { createLeadFromProspect } from "./convert";
+import { runWarmCheck } from "./qualify";
 import { runProspectSearch } from "./run";
-import {
-  dismissSchema,
-  idSchema,
-  idsSchema,
-  PROSPECT_ROW_SOURCE_LABELS,
-  saveSearchSchema,
-} from "./schemas";
+import { dismissSchema, idSchema, idsSchema, saveSearchSchema } from "./schemas";
 
 export const saveProspectSearchAction = workspaceActionClient
   .inputSchema(saveSearchSchema)
@@ -109,64 +104,7 @@ export const addProspectsAsLeadsAction = workspaceActionClient
 
     let added = 0;
     for (const p of rows) {
-      const address = {
-        addressLine1: p.addressLine1,
-        postalCode: p.postalCode,
-        city: p.city,
-        country: p.country,
-      };
-      const [company] = await ctx.db
-        .insert(companies)
-        .values({
-          workspaceId: ctx.workspaceId,
-          name: p.name,
-          website: p.website,
-          industry: p.category,
-          vatNumber: p.vatNumber,
-          notes: p.notes,
-          email: p.email,
-          phone: p.phone,
-          foundedYear: p.foundedOn ? Number(p.foundedOn.slice(0, 4)) : null,
-          ...address,
-        })
-        .returning({ id: companies.id });
-      if (!company) continue;
-
-      const [lead] = await ctx.db
-        .insert(contacts)
-        .values({
-          workspaceId: ctx.workspaceId,
-          firstName: p.name,
-          email: p.email,
-          phone: p.phone,
-          companyId: company.id,
-          leadStatus: "new",
-          leadSource: PROSPECT_ROW_SOURCE_LABELS[p.source],
-          leadStatusChangedAt: new Date(),
-          ...address,
-        })
-        .returning({ id: contacts.id });
-      if (!lead) continue;
-
-      await ctx.db
-        .update(prospects)
-        .set({
-          status: "added",
-          companyId: company.id,
-          contactId: lead.id,
-          reviewedAt: new Date(),
-        })
-        .where(eq(prospects.id, p.id));
-
-      await logActivity(ctx.db, {
-        workspaceId: ctx.workspaceId,
-        actorId: ctx.userId,
-        verb: "created",
-        objectType: "contact",
-        objectId: lead.id,
-        metadata: { name: p.name, lead: true, source: p.source },
-      });
-      added++;
+      if (await createLeadFromProspect(ctx.db, p, ctx.userId)) added++;
     }
 
     revalidatePath("/leads/prospects");
@@ -216,3 +154,14 @@ export const restoreProspectsAction = workspaceActionClient
     revalidatePath("/leads/prospects");
     return { restored: rows.length };
   });
+
+/**
+ * Runs the warm check now for this workspace instead of waiting for the
+ * hourly run. The daily limits still apply.
+ */
+export const runWarmCheckAction = workspaceActionClient.action(async ({ ctx }) => {
+  const report = await runWarmCheck({ workspaceId: ctx.workspaceId });
+  revalidatePath("/leads/prospects");
+  revalidatePath("/leads/outreach");
+  return report;
+});

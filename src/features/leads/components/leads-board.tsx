@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { updateLeadStatusAction } from "@/features/leads/actions";
 import { LeadDetailsSheet } from "@/features/leads/components/lead-details-sheet";
 import { LEAD_STATUS_DOT } from "@/features/leads/components/lead-status-badge";
+import { SequenceBadge } from "@/features/outreach/components/sequence-badge";
 import type { LeadListItem } from "@/features/leads/queries";
 import {
   LEAD_STATUS_LABELS,
@@ -41,6 +42,7 @@ type Card = {
   source: string | null;
   formName: string | null;
   message: string | null;
+  outreach: LeadListItem["outreach"];
   createdAt: Date;
 };
 
@@ -57,6 +59,7 @@ function toCard(item: LeadListItem): Card {
     source: c.leadSource,
     formName: item.formName,
     message: item.submission?.message?.trim() || null,
+    outreach: item.outreach,
     createdAt: c.createdAt,
   };
 }
@@ -217,6 +220,7 @@ function LeadCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
           {ageDays === 0 ? "today" : `${ageDays}d`}
         </span>
       </div>
+      {card.outreach && <SequenceBadge summary={card.outreach} className="mt-1.5" />}
       {card.message && (
         <p className="text-muted-foreground mt-1.5 line-clamp-2 break-words text-xs">
           {card.message}
