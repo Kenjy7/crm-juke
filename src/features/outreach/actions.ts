@@ -290,6 +290,9 @@ export const approveOutreachAction = workspaceActionClient
     const o = await loadOutreach(ctx, p.id);
     if (!o || o.status !== "draft_ready") throw new ActionError("There is no draft to approve.");
     const to = parsedInput.recipientEmail.toLowerCase();
+    // After an answer the draft is a reply to that person, not a next cold
+    // mail: it skips the sequence bookkeeping and the cold-mail checks.
+    const isReply = o.sequenceStatus === "answered";
 
     const sender = { userId: ctx.userId, workspaceId: ctx.workspaceId };
     if (!(await canSendEmail(sender))) {
@@ -315,14 +318,19 @@ export const approveOutreachAction = workspaceActionClient
     // Run the checks now too, so a mail that can never go out is refused
     // here instead of failing in the queue later. The daily limit only
     // delays, so it doesn't stop the approval.
-    const decision = await decideFor(ctx.db, {
-      id: o.id,
-      workspaceId: ctx.workspaceId,
-      contactId,
-      recipientEmail: to,
-      sequenceStatus: "active",
-      firstSentAt: o.firstSentAt,
-    });
+    const decision = await decideFor(
+      ctx.db,
+      {
+        id: o.id,
+        workspaceId: ctx.workspaceId,
+        contactId,
+        recipientEmail: to,
+        sequenceStatus: "active",
+        firstSentAt: o.firstSentAt,
+      },
+      new Date(),
+      isReply ? "reply" : "sequence",
+    );
     if (decision.action === "block") {
       if (decision.check === "replied") {
         const reply = await findReply(ctx.db, o);
@@ -341,14 +349,15 @@ export const approveOutreachAction = workspaceActionClient
       status: "approved",
       subject: parsedInput.subject,
       body: parsedInput.body,
-      step: o.step + 1,
+      // Null marks a reply: outside the sequence and the daily limit.
+      step: isReply ? null : o.step + 1,
       userId: ctx.userId,
     });
     await ctx.db
       .update(outreach)
       .set({
         status: "queued",
-        sequenceStatus: "active",
+        sequenceStatus: isReply ? o.sequenceStatus : "active",
         contactId,
         recipientEmail: to,
         contactName: parsedInput.contactName || null,
@@ -382,7 +391,9 @@ export const unqueueOutreachAction = workspaceActionClient
     await dequeue(ctx, o.id);
     await ctx.db
       .update(outreach)
-      .set({ status: "draft_ready", sequenceStatus: o.firstSentAt ? "active" : "not_started" })
+      // The sequence state is untouched by queueing, so it stays what it
+      // was: active, answered (a reply draft), or not started yet.
+      .set({ status: "draft_ready", sequenceStatus: o.firstSentAt ? o.sequenceStatus : "not_started" })
       .where(and(eq(outreach.id, o.id), eq(outreach.status, "queued")));
     revalidate(parsedInput.prospectId);
     return { ok: true };
@@ -535,7 +546,7 @@ export const discardDraftAction = workspaceActionClient
     await ctx.db
       .update(outreach)
       .set({
-        status: o.firstSentAt ? "sent" : "enriched",
+        status: o.sequenceStatus === "answered" ? "replied" : o.firstSentAt ? "sent" : "enriched",
         subject: null,
         body: null,
       })

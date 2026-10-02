@@ -93,6 +93,7 @@ export const notificationType = pgEnum("notification_type", [
   "invoice_overdue",
   "ticket_assigned",
   "ticket_reply",
+  "outreach_reply",
 ]);
 
 export const taskRecurrence = pgEnum("task_recurrence", [

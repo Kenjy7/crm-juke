@@ -167,12 +167,16 @@ export default async function OutreachPage({
 function StatusCell({ row }: { row: Awaited<ReturnType<typeof listOutreach>>[number] }) {
   const label = OUTREACH_STATUS_LABELS[row.status];
   if (row.status === "draft_ready") {
+    if (row.sequenceStatus === "answered") {
+      return <span className="font-medium text-sky-700 dark:text-sky-400">Reply to approve</span>;
+    }
     return <>{row.step === 0 ? "First mail" : `Follow-up ${row.step}`} to approve</>;
   }
   if (row.status === "replied" && row.sequenceStatus === "paused") {
     return <span className="font-medium text-sky-700 dark:text-sky-400">Answer to review</span>;
   }
   if (row.status === "queued") {
+    if (row.sequenceStatus === "answered") return <>Reply queued</>;
     return <>{row.step === 0 ? "First mail" : `Follow-up ${row.step}`} queued</>;
   }
   if (row.status === "sent" && row.lastSentAt) {

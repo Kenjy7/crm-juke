@@ -8,6 +8,7 @@ import {
 } from "./send-rules";
 
 const ok: SendFacts = {
+  kind: "sequence",
   optedOut: false,
   bounced: false,
   isCustomer: false,
@@ -78,6 +79,20 @@ describe("decideSend", () => {
 
   it("a permanent block wins over the daily limit", () => {
     expect(decideSend({ ...ok, optedOut: true, sentToday: 99 })).toEqual({ action: "block", check: "opted_out" });
+  });
+});
+
+describe("decideSend for a reply to someone who wrote back", () => {
+  const reply: SendFacts = { ...ok, kind: "reply", sequenceStatus: "answered" };
+  it("sends despite the sequence being answered, the daily limit and other sequences", () => {
+    expect(decideSend({ ...reply, sentToday: 99, inOtherSequence: true, isCustomer: true })).toEqual({
+      action: "send",
+    });
+  });
+  it("still respects opt-out, bounce and the exclusion list", () => {
+    expect(decideSend({ ...reply, optedOut: true })).toEqual({ action: "block", check: "opted_out" });
+    expect(decideSend({ ...reply, bounced: true })).toEqual({ action: "block", check: "bounced" });
+    expect(decideSend({ ...reply, excluded: true })).toEqual({ action: "block", check: "excluded" });
   });
 });
 

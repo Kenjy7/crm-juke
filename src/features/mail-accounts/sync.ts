@@ -246,7 +246,7 @@ async function storeMessage(
 
   const stored = rows[0];
   if (stored && outreachHit?.kind === "reply") {
-    await recordReply(account.workspaceId, outreachHit.outreach, { id: stored.id, sentAt });
+    await recordReply(account.workspaceId, outreachHit.outreach, { id: stored.id, sentAt }, account.userId);
   } else if (stored && outreachHit?.kind === "unmatched") {
     await recordUnmatched(account.workspaceId, stored.id);
   }

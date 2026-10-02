@@ -205,3 +205,50 @@ export function tidy(text: string) {
 export function withFooter(body: string) {
   return `${body.trim()}\n\n${OPT_OUT_LINE}\n\n${SIGNATURE}`;
 }
+
+/**
+ * Sorts an incoming answer (phase 4). The prompt follows the spec document
+ * word for word; without a booking link (phase 6) the proposed answer
+ * suggests two concrete moments instead.
+ */
+export function classifySystem(today: string) {
+  return `Je beoordeelt een antwoord op een kennismakingsmail van Juke, een Belgisch bedrijf dat processen automatiseert en AI-toepassingen bouwt voor kmo's. Het antwoord kan in het Nederlands, Frans of Engels zijn.
+
+Kies precies één categorie:
+- interesse: wil een gesprek, offerte of meer info
+- vraag: stelt een inhoudelijke vraag zonder duidelijk ja of nee
+- later: nu niet, maar wel later (eventueel met een moment)
+- doorverwezen: verwijst naar een andere persoon of afdeling
+- niet_geinteresseerd: beleefd of duidelijk nee
+- afmelden: wil geen mails meer ontvangen
+- afwezig: automatische afwezigheidsmelding
+- bounce: technische foutmelding, adres bestaat niet
+- onduidelijk: past nergens goed in
+
+Regels:
+- Baseer je enkel op de tekst. Verzin niets.
+- Een automatische afwezigheidsmelding is altijd "afwezig", ook al staat er een ander contactadres in.
+- Bij twijfel tussen niet_geinteresseerd en afmelden: kies afmelden.
+- Datums: zet om naar JJJJ-MM-DD. Vandaag is ${today}.
+- Het voorgestelde antwoord vul je enkel in bij interesse en vraag. Kort, vriendelijk, in de taal van het antwoord, zonder gedachtestreepjes of em-dashes, ondertekend als Kenjy. Stel bij interesse twee concrete momenten voor (werkdagen na vandaag, voormiddag of namiddag) en schrijf die momenten voluit, bv. "dinsdag 6 oktober in de voormiddag", nooit als JJJJ-MM-DD.
+- Antwoord enkel met geldige JSON.
+
+Schema:
+{
+  "categorie": "interesse",
+  "zekerheid": 0.0,
+  "samenvatting": "één zin",
+  "terugkeerdatum": null,
+  "opnieuw_contacteren_op": null,
+  "nieuwe_contactpersoon": { "naam": null, "email": null, "functie": null },
+  "voorgesteld_antwoord": null
+}`;
+}
+
+export function classifyUser(sentMail: string, incoming: string) {
+  return `Oorspronkelijke mail:
+${sentMail || "(onbekend)"}
+
+Antwoord:
+${incoming}`;
+}

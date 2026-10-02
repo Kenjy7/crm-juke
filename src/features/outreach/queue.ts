@@ -74,7 +74,12 @@ type QueuedOutreach = {
 };
 
 /** Everything the six checks need, read fresh from the database. */
-export async function decideFor(d: Db | Tx, o: QueuedOutreach, now = new Date()): Promise<SendDecision> {
+export async function decideFor(
+  d: Db | Tx,
+  o: QueuedOutreach,
+  now = new Date(),
+  kind: "sequence" | "reply" = "sequence",
+): Promise<SendDecision> {
   const to = o.recipientEmail.toLowerCase();
 
   const [lead] = o.contactId
@@ -142,6 +147,7 @@ export async function decideFor(d: Db | Tx, o: QueuedOutreach, now = new Date())
   const manual = exclusions.filter((e) => e.reason !== "bounce").map((e) => e.value);
 
   return decideSend({
+    kind,
     optedOut: Boolean(lead?.optOutAt) || Boolean(optedOutByAddress),
     bounced: isExcluded(to, bounces),
     isCustomer: lead?.leadStatus === "customer" || Boolean(wonDeal),
@@ -249,7 +255,9 @@ export async function sendNextQueued(workspaceId: string, now = new Date()): Pro
       continue;
     }
     const target = { ...o, recipientEmail: to };
-    const decision = await decideFor(db, target, now);
+    // A row without a step answers someone who wrote back: not cold mail.
+    const isReply = q.step === null;
+    const decision = await decideFor(db, target, now, isReply ? "reply" : "sequence");
     if (decision.action === "wait") {
       await release(null);
       return { result: "waiting", reason: SEND_CHECK_LABELS[decision.check] };
@@ -272,7 +280,7 @@ export async function sendNextQueued(workspaceId: string, now = new Date()): Pro
       messageId: q.messageId,
       subject: q.subject,
       body: q.body,
-      step: q.step ?? o.step + 1,
+      step: q.step,
       approvedBy: q.approvedBy,
       contactId: o.contactId,
     }, now);
@@ -286,7 +294,7 @@ export async function sendNextQueued(workspaceId: string, now = new Date()): Pro
 
 async function sendOne(
   o: typeof outreach.$inferSelect & { recipientEmail: string },
-  m: { messageId: string; subject: string; body: string; step: number; approvedBy: string; contactId: string },
+  m: { messageId: string; subject: string; body: string; step: number | null; approvedBy: string; contactId: string },
   now: Date,
 ): Promise<SendResult> {
   const [lead] = await db
@@ -298,8 +306,17 @@ async function sendOne(
     .from(contacts)
     .where(eq(contacts.id, m.contactId))
     .limit(1);
-  const token = await ensureUnsubscribeToken(m.contactId, lead?.token ?? null);
-  const text = withUnsubscribeLink(m.body, `${env.NEXT_PUBLIC_APP_URL}/u/${token}?l=nl`, OPT_OUT_LINE, SIGNATURE.split("\n")[0]!);
+  // A reply to someone who wrote back keeps its text as-is; only cold
+  // sequence mail carries the unsubscribe line.
+  const text =
+    m.step === null
+      ? m.body
+      : withUnsubscribeLink(
+          m.body,
+          `${env.NEXT_PUBLIC_APP_URL}/u/${await ensureUnsubscribeToken(m.contactId, lead?.token ?? null)}?l=nl`,
+          OPT_OUT_LINE,
+          SIGNATURE.split("\n")[0]!,
+        );
 
   let sent;
   try {
@@ -349,6 +366,24 @@ async function sendOne(
       error: null,
     })
     .where(eq(outreachMessages.id, m.messageId));
+
+  if (m.step === null) {
+    // The sequence was already answered; the reply changes nothing there.
+    await db
+      .update(outreach)
+      .set({ status: "replied", subject: null, body: null })
+      .where(and(eq(outreach.id, o.id), eq(outreach.status, "queued")));
+    await logActivity(db, {
+      workspaceId: o.workspaceId,
+      actorId: m.approvedBy,
+      verb: "updated",
+      objectType: "contact",
+      objectId: m.contactId,
+      metadata: { email_subject: m.subject, email_to: o.recipientEmail, outreach: "reply" },
+    });
+    console.info("[outreach] reply sent", { outreachId: o.id, to: o.recipientEmail });
+    return { result: "sent", outreachId: o.id };
+  }
 
   const first = !o.firstSentAt;
   const step = m.step - 1; // outreach.step before this mail

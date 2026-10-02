@@ -10,6 +10,7 @@ import {
   outreachMessages,
 } from "@/lib/db/schema";
 import { graphFetch } from "@/features/mail-accounts/microsoft";
+import { classifyReply } from "./classify";
 import { markReplied } from "./follow-up";
 import { recordReceivedMail } from "./messages";
 import {
@@ -181,11 +182,16 @@ export async function classifyInbound(accessToken: string, m: InboundMail): Prom
   return null;
 }
 
-/** An answer to our mail: into the history, and the sequence pauses. */
+/**
+ * An answer to our mail: into the history, the sequence pauses, and the AI
+ * sorts it (phase 4). `userId` is the mailbox owner, for the notification
+ * and any task the sorting creates.
+ */
 export async function recordReply(
   workspaceId: string,
   o: Candidate,
   emailMessage: { id: string; sentAt: Date },
+  userId: string,
 ) {
   const [row] = await db
     .select({ status: outreach.status, sequenceStatus: outreach.sequenceStatus })
@@ -194,6 +200,7 @@ export async function recordReply(
     .limit(1);
   if (row && ["sent", "queued", "draft_ready"].includes(row.status) && row.sequenceStatus === "active") {
     await markReplied(db, { id: o.id, workspaceId, contactId: o.contactId }, emailMessage);
+    await classifyReply({ workspaceId, outreachId: o.id, emailMessageId: emailMessage.id, userId });
   } else {
     // A later message in a conversation that's already past the sequence:
     // only the history.

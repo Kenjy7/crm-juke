@@ -222,6 +222,9 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
 
   const closed = ["replied", "opted_out", "no_reply", "blocked"].includes(state.status);
   const isFollowUp = state.firstSent;
+  // After an answer the draft is a reply to that person, not the next
+  // mail of the sequence.
+  const isReply = state.sequenceStatus === "answered";
 
   return (
     <div className="flex flex-col gap-4">
@@ -442,7 +445,7 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
           </Field>
           <Field>
             <FieldLabel htmlFor="body">
-              {isFollowUp ? `Follow-up ${state.step}` : "First mail"}
+              {isReply ? "Reply" : isFollowUp ? `Follow-up ${state.step}` : "First mail"}
               <span className="text-muted-foreground ml-auto text-xs font-normal tabular-nums">
                 {wordCount(body)} words
               </span>
@@ -455,8 +458,9 @@ export function OutreachComposer({ state }: { state: ComposerState }) {
               onChange={(e) => setBody(e.target.value)}
             />
             <p className="text-muted-foreground text-xs">
-              A starting point: make it sound like you before approving. Approved mails go out from your own
-              mailbox on workdays between 8:30 and 17:00, a few minutes apart, with an unsubscribe link added.
+              {isReply
+                ? "The AI's proposed reply: make it yours before approving. It goes out from your own mailbox in the next send slot, without the cold-mail limits."
+                : "A starting point: make it sound like you before approving. Approved mails go out from your own mailbox on workdays between 8:30 and 17:00, a few minutes apart, with an unsubscribe link added."}
             </p>
           </Field>
 

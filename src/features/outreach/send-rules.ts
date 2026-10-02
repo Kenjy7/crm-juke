@@ -3,6 +3,13 @@
 // tests can load it.
 
 export type SendFacts = {
+  /**
+   * "sequence": a cold first mail or follow-up — every check applies.
+   * "reply": an approved answer to someone who wrote back — only the
+   * opt-out, bounce and exclusion checks apply; the daily limit and the
+   * sequence checks are for cold mail.
+   */
+  kind: "sequence" | "reply";
   /** The lead asked not to be mailed (unsubscribe link or marked by hand). */
   optedOut: boolean;
   /** Mail to this address bounced before. */
@@ -53,6 +60,11 @@ export function decideSend(f: SendFacts): SendDecision {
   // 1. Not opted out, not bounced, not a customer.
   if (f.optedOut) return { action: "block", check: "opted_out" };
   if (f.bounced) return { action: "block", check: "bounced" };
+  if (f.kind === "reply") {
+    // Checks 2 applies; 3-6 (and the customer rule) are about cold mail.
+    if (f.excluded) return { action: "block", check: "excluded" };
+    return { action: "send" };
+  }
   if (f.isCustomer) return { action: "block", check: "customer" };
   // 2. Not on the exclusion list.
   if (f.excluded) return { action: "block", check: "excluded" };

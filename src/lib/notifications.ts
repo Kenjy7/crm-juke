@@ -1,9 +1,9 @@
 import "server-only";
 import { notifications } from "@/lib/db/schema";
 
-type Tx = Parameters<
-  Parameters<typeof import("@/lib/db").db.transaction>[0]
->[0];
+type Tx =
+  | Parameters<Parameters<typeof import("@/lib/db").db.transaction>[0]>[0]
+  | (typeof import("@/lib/db"))["db"];
 
 type NotificationType =
   | "task_assigned"
@@ -13,7 +13,8 @@ type NotificationType =
   | "invoice_paid"
   | "invoice_overdue"
   | "ticket_assigned"
-  | "ticket_reply";
+  | "ticket_reply"
+  | "outreach_reply";
 
 export async function createNotification(
   tx: Tx,
