@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 // Cookie-based theme provider — replaces next-themes 0.4.x. The theme
@@ -32,14 +33,16 @@ function applyClass(root: HTMLElement, t: "light" | "dark") {
   root.style.colorScheme = t;
 }
 
-function resolve(theme: Theme): "light" | "dark" {
-  if (theme === "system") {
-    if (typeof window === "undefined") return "light";
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  }
-  return theme;
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function subscribeToSystemTheme(onChange: () => void) {
+  const mq = window.matchMedia(DARK_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+
+function systemPrefersDark() {
+  return window.matchMedia(DARK_QUERY).matches;
 }
 
 function writeCookie(value: Theme) {
@@ -57,31 +60,21 @@ export function ThemeProvider({
   initialResolved?: "light" | "dark";
 }) {
   const [theme, setThemeState] = useState<Theme>(initialTheme);
-  const [resolved, setResolved] = useState<"light" | "dark">(initialResolved);
 
-  // Recompute resolved theme client-side — server-side we don't know the
-  // user's system preference, so cookie="system" defaults to light. Once
-  // we're in the browser, sync to the real prefers-color-scheme value.
-  useEffect(() => {
-    const r = resolve(theme);
-    setResolved(r);
-    if (typeof document !== "undefined") {
-      applyClass(document.documentElement, r);
-    }
-  }, [theme]);
+  // Server-side we don't know the user's system preference, so the server
+  // snapshot falls back to what the layout rendered from the cookie. In the
+  // browser this follows the real prefers-color-scheme value, live.
+  const systemDark = useSyncExternalStore(
+    subscribeToSystemTheme,
+    systemPrefersDark,
+    () => initialResolved === "dark",
+  );
+  const resolved: "light" | "dark" =
+    theme === "system" ? (systemDark ? "dark" : "light") : theme;
 
-  // Track system changes only when in "system" mode.
   useEffect(() => {
-    if (theme !== "system" || typeof window === "undefined") return;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => {
-      const r = mq.matches ? "dark" : "light";
-      setResolved(r);
-      applyClass(document.documentElement, r);
-    };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [theme]);
+    applyClass(document.documentElement, resolved);
+  }, [resolved]);
 
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);

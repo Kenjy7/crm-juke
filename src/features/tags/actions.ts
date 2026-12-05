@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { tagAssignments, tags } from "@/lib/db/schema";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";

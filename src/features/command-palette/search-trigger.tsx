@@ -1,16 +1,19 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { useCommandPalette } from "@/features/command-palette/command-palette";
+
+const noopSubscribe = () => () => {};
 
 export function SearchTrigger() {
   const { open } = useCommandPalette();
-  const [isMac, setIsMac] = useState(false);
-
-  useEffect(() => {
-    setIsMac(/Mac|iPod|iPhone|iPad/.test(navigator.platform));
-  }, []);
+  // The platform never changes; the server snapshot shows "Ctrl".
+  const isMac = useSyncExternalStore(
+    noopSubscribe,
+    () => /Mac|iPod|iPhone|iPad/.test(navigator.platform),
+    () => false,
+  );
 
   return (
     <button

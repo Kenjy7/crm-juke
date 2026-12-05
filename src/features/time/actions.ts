@@ -2,7 +2,6 @@
 
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { logActivity } from "@/lib/activity";
 import { timeEntries } from "@/lib/db/schema";
 import { parseAmountToCents } from "@/lib/format";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";

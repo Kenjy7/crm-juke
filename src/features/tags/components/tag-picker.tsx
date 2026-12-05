@@ -3,7 +3,7 @@
 import { Check, Plus, Tag as TagIcon } from "lucide-react";
 import { useAction } from "next-safe-action/hooks";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,9 +45,12 @@ export function TagPicker({
   const [tagIds, setTagIds] = useState<string[]>(selected.map((t) => t.id));
 
   // Reset local state when the prop changes (e.g. after revalidation).
-  useEffect(() => {
+  // Done during render rather than in an effect, as the React docs advise.
+  const [prevSelected, setPrevSelected] = useState(selected);
+  if (selected !== prevSelected) {
+    setPrevSelected(selected);
     setTagIds(selected.map((t) => t.id));
-  }, [selected]);
+  }
 
   const setTags = useAction(setEntityTagsAction, {
     onError({ error }) {

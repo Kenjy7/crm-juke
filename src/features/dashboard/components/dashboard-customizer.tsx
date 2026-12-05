@@ -1,7 +1,7 @@
 "use client";
 
 import { GripVertical, Settings2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -38,11 +38,14 @@ const STORAGE_KEY = "crm-juke:dashboard-widgets";
 
 type Pref = { id: DashboardWidgetId; enabled: boolean };
 
-function loadPrefs(): Pref[] {
-  if (typeof window === "undefined") return DEFAULT_ORDER.map((id) => ({ id, enabled: true }));
+const DEFAULT_PREFS: Pref[] = DEFAULT_ORDER.map((id) => ({
+  id,
+  enabled: true,
+}));
+
+function parsePrefs(raw: string | null): Pref[] {
+  if (!raw) return DEFAULT_PREFS;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_ORDER.map((id) => ({ id, enabled: true }));
     const parsed = JSON.parse(raw) as { id: string; enabled: boolean }[];
     const known = new Map<DashboardWidgetId, boolean>();
     for (const item of parsed) {
@@ -63,16 +66,57 @@ function loadPrefs(): Pref[] {
       enabled: known.get(id) ?? true,
     }));
   } catch {
-    return DEFAULT_ORDER.map((id) => ({ id, enabled: true }));
+    return DEFAULT_PREFS;
   }
 }
 
-function savePrefs(prefs: Pref[]) {
+// A tiny store over localStorage, read with useSyncExternalStore: the server
+// and the first client render use the default order (no hydration mismatch),
+// then React switches to the saved prefs. If localStorage is disabled, the
+// prefs live in memory for the session.
+const listeners = new Set<() => void>();
+let memoryRaw: string | null = null;
+let cachedRaw: string | null | undefined;
+let cachedPrefs: Pref[] = DEFAULT_PREFS;
+
+function readRaw(): string | null {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    return window.localStorage.getItem(STORAGE_KEY) ?? memoryRaw;
   } catch {
-    // localStorage might be disabled — silent fallback to in-memory state.
+    return memoryRaw;
   }
+}
+
+function getPrefsSnapshot(): Pref[] {
+  const raw = readRaw();
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    cachedPrefs = parsePrefs(raw);
+  }
+  return cachedPrefs;
+}
+
+function getServerPrefsSnapshot(): Pref[] {
+  return DEFAULT_PREFS;
+}
+
+function subscribePrefs(onChange: () => void) {
+  listeners.add(onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function savePrefs(prefs: Pref[]) {
+  memoryRaw = JSON.stringify(prefs);
+  try {
+    window.localStorage.setItem(STORAGE_KEY, memoryRaw);
+  } catch {
+    // localStorage might be disabled; memoryRaw keeps it for this session.
+  }
+  for (const listener of listeners) listener();
 }
 
 export function DashboardCustomizer({
@@ -80,24 +124,21 @@ export function DashboardCustomizer({
 }: {
   widgets: Partial<Record<DashboardWidgetId, React.ReactNode>>;
 }) {
-  // Render the default order on the server to avoid hydration mismatch;
-  // only swap in user prefs after mount.
-  const [prefs, setPrefs] = useState<Pref[]>(() =>
-    DEFAULT_ORDER.map((id) => ({ id, enabled: true })),
+  const prefs = useSyncExternalStore(
+    subscribePrefs,
+    getPrefsSnapshot,
+    getServerPrefsSnapshot,
   );
-  const [hydrated, setHydrated] = useState(false);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Pref[]>(prefs);
 
-  useEffect(() => {
-    const loaded = loadPrefs();
-    setPrefs(loaded);
-    setDraft(loaded);
-    setHydrated(true);
-  }, []);
+  // Start every edit from the saved prefs.
+  const onOpenChange = (next: boolean) => {
+    if (next) setDraft(prefs);
+    setOpen(next);
+  };
 
   const apply = (next: Pref[]) => {
-    setPrefs(next);
     setDraft(next);
     savePrefs(next);
   };
@@ -119,7 +160,7 @@ export function DashboardCustomizer({
   return (
     <div className="flex flex-col gap-8">
       <div className="flex justify-end">
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={onOpenChange}>
           <DialogTrigger
             render={
               <Button variant="outline" size="sm">
@@ -173,13 +214,7 @@ export function DashboardCustomizer({
           <DialogFooter>
             <Button
               variant="ghost"
-              onClick={() => {
-                const reset = DEFAULT_ORDER.map((id) => ({
-                  id,
-                  enabled: true,
-                }));
-                setDraft(reset);
-              }}
+              onClick={() => setDraft(DEFAULT_PREFS)}
             >
               Reset
             </Button>
@@ -189,8 +224,8 @@ export function DashboardCustomizer({
       </Dialog>
       </div>
 
-      <div className="flex flex-col gap-8" suppressHydrationWarning>
-        {(hydrated ? prefs : DEFAULT_ORDER.map((id) => ({ id, enabled: true })))
+      <div className="flex flex-col gap-8">
+        {prefs
           .filter((p) => p.enabled)
           .map((p) => (
             <div key={p.id}>{widgets[p.id] ?? null}</div>

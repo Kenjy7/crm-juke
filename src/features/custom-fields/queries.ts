@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { withRLS } from "@/lib/db";
 import { customFieldDefinitions } from "@/lib/db/schema";

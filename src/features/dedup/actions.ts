@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { logActivity } from "@/lib/activity";
@@ -17,7 +17,6 @@ import {
   quotes,
   tagAssignments,
   tasks,
-  timeEntries,
 } from "@/lib/db/schema";
 import {
   ActionError,
