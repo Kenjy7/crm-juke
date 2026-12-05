@@ -42,3 +42,10 @@ next-env.d.ts
 
 # netlify
 .netlify
+
+# Lokale AI-assistent-instellingen
+.claude/
+.agents/
+CLAUDE.md
+AGENTS.md
+skills-lock.json
