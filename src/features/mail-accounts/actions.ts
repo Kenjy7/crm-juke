@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { mailAccounts } from "@/lib/db/schema";
 import { ActionError, workspaceActionClient } from "@/lib/safe-action";
 import { syncMailAccount } from "./sync";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 // Background sync from the browser skips runs closer together than this.
 const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
@@ -30,6 +31,7 @@ async function loadOwnAccount(userId: string, workspaceId: string) {
 export const syncMyMailboxAction = workspaceActionClient
   .inputSchema(z.object({ onlyIfStale: z.boolean().default(false) }))
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     const account = await loadOwnAccount(ctx.userId, ctx.workspaceId);
     if (!account) {
       if (parsedInput.onlyIfStale) return { stored: 0, skipped: true };

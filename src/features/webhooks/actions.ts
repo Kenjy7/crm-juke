@@ -7,6 +7,7 @@ import { z } from "zod";
 import { webhookEndpoints } from "@/lib/db/schema";
 import { ActionError, adminActionClient } from "@/lib/safe-action";
 import { assertPublicUrl, UnsafeUrlError } from "@/lib/ssrf";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 const WEBHOOK_EVENTS = [
   "contact.created",
@@ -46,6 +47,7 @@ const idSchema = z.object({ id: z.uuid() });
 export const createWebhookAction = adminActionClient
   .inputSchema(upsertSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     await ensurePublicWebhookUrl(parsedInput.url);
     const secret = `whsec_${crypto.randomBytes(24).toString("base64url")}`;
 
@@ -73,6 +75,7 @@ export const createWebhookAction = adminActionClient
 export const updateWebhookAction = adminActionClient
   .inputSchema(updateSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     await ensurePublicWebhookUrl(parsedInput.url);
     await ctx.db
       .update(webhookEndpoints)

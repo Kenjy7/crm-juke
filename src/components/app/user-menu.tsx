@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { ChevronsUpDown, LogOut, MessageSquare } from "lucide-react";
 import { useAction } from "next-safe-action/hooks";
 import {
   DropdownMenu,
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/sidebar";
 import { ModeToggleItems } from "@/components/app/mode-toggle";
 import { signOutAction } from "@/features/auth/actions";
+import { FEEDBACK_URL } from "@/lib/demo";
 
 export function UserMenu({ email }: { email: string }) {
   const { execute, isExecuting } = useAction(signOutAction);
@@ -24,9 +25,7 @@ export function UserMenu({ email }: { email: string }) {
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<SidebarMenuButton size="lg" />}
-          >
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
             <div className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium">
               {email.slice(0, 2).toUpperCase()}
             </div>
@@ -35,24 +34,21 @@ export function UserMenu({ email }: { email: string }) {
             </div>
             <ChevronsUpDown className="ml-auto size-4 group-data-[collapsible=icon]:hidden" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            side="right"
-            className="min-w-56"
-          >
+          <DropdownMenuContent align="end" side="right" className="min-w-56">
             <div className="px-2 py-1.5 text-sm">
-              <div className="text-muted-foreground text-xs">
-                Signed in as
-              </div>
+              <div className="text-muted-foreground text-xs">Signed in as</div>
               <div className="truncate font-medium">{email}</div>
             </div>
             <DropdownMenuSeparator />
             <ModeToggleItems />
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onClick={() => execute()}
-              disabled={isExecuting}
+              onClick={() => window.open(FEEDBACK_URL, "_blank", "noopener")}
             >
+              <MessageSquare className="size-4" />
+              Give feedback on GitHub
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => execute()} disabled={isExecuting}>
               <LogOut className="size-4" />
               Sign out
             </DropdownMenuItem>

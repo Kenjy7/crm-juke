@@ -6,6 +6,7 @@ import { z } from "zod";
 import { apiKeys } from "@/lib/db/schema";
 import { ActionError, adminActionClient } from "@/lib/safe-action";
 import { generateKey } from "./auth";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 const createSchema = z.object({
   name: z.string().trim().min(1, "Required").max(100),
@@ -18,6 +19,7 @@ const idSchema = z.object({ id: z.uuid() });
 export const createApiKeyAction = adminActionClient
   .inputSchema(createSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     const { raw, prefix, hash } = generateKey();
 
     const [row] = await ctx.db

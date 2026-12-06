@@ -10,6 +10,7 @@ import {
   idSchema,
   updateCalendarSchema,
 } from "./schemas";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 const PROBE_WINDOW_DAYS = 30;
 
@@ -24,6 +25,7 @@ function probeWindow() {
 export const createExternalCalendarAction = workspaceActionClient
   .inputSchema(createCalendarSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     // Probe the URL once before saving so we surface an obvious error
     // (404, timeout, malformed) before the user thinks it's connected.
     const probe = await fetchAndParseIcs(parsedInput.icsUrl, probeWindow());
@@ -52,6 +54,7 @@ export const createExternalCalendarAction = workspaceActionClient
 export const updateExternalCalendarAction = workspaceActionClient
   .inputSchema(updateCalendarSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     const { id, ...rest } = parsedInput;
 
     const [existing] = await ctx.db

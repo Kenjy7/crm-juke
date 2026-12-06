@@ -32,6 +32,11 @@ export const env = createEnv({
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
     NEXT_PUBLIC_APP_URL: z.url(),
     NEXT_PUBLIC_SENTRY_DSN: z.string().min(1).optional(),
+    // Public demo: shows the demo login on the sign-in page, disables signup
+    // and blocks actions that would lock others out or reach the outside.
+    NEXT_PUBLIC_DEMO_MODE: z.enum(["true", "false"]).optional(),
+    NEXT_PUBLIC_DEMO_EMAIL: z.email().optional(),
+    NEXT_PUBLIC_DEMO_PASSWORD: z.string().min(1).optional(),
   },
   runtimeEnv: {
     DATABASE_URL: process.env.DATABASE_URL,
@@ -62,6 +67,9 @@ export const env = createEnv({
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    NEXT_PUBLIC_DEMO_MODE: process.env.NEXT_PUBLIC_DEMO_MODE,
+    NEXT_PUBLIC_DEMO_EMAIL: process.env.NEXT_PUBLIC_DEMO_EMAIL,
+    NEXT_PUBLIC_DEMO_PASSWORD: process.env.NEXT_PUBLIC_DEMO_PASSWORD,
   },
   emptyStringAsUndefined: true,
 });

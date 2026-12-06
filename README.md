@@ -4,6 +4,8 @@ Een volledige CRM voor kleine Belgische bedrijven: van een eerste lead tot een b
 
 Ik bouwde deze CRM binnen Juke, het softwarebedrijf dat ik mee oprichtte, om de eigen verkoop en administratie te beheren. Het doel was één plek voor contacten, deals, offertes en facturen, met automatisatie en AI waar dat echt tijd bespaart.
 
+De CRM is volledig open source onder de AGPL-licentie: gratis te gebruiken en zelf te hosten. Host hem zelf, of probeer eerst de online demo met een gedeeld demo-account.
+
 <!-- Voeg hier een screenshot of GIF toe, bv. docs/screenshot.png -->
 
 ## Wat het doet
@@ -45,7 +47,7 @@ Ik bouwde deze CRM binnen Juke, het softwarebedrijf dat ik mee oprichtte, om de 
 | Validatie | Zod, react-hook-form, next-safe-action |
 | AI | Anthropic Claude en OpenAI |
 | E-mail | Resend en Microsoft Graph |
-| Geplande taken | Netlify-functies (mailsync, herinneringen, outreach, opkuis) |
+| Geplande taken | Netlify-functies (mailsync, herinneringen, outreach, opkuis, demo-reset) |
 | Kwaliteit | Vitest (126 tests), ESLint, Sentry |
 
 ## Architectuur in het kort
@@ -68,7 +70,7 @@ scripts/          Database-onderhoud en een integratietest voor de klanthistorie
 
 ## Aan de slag
 
-Vereisten: Node 20+, pnpm en een (gratis) Supabase-project.
+Vereisten: Node 20+, pnpm en een (gratis) Supabase-project. In [docs/SETUP.md](docs/SETUP.md) staat de volledige handleiding, met een kant-en-klare prompt die je in een AI-assistent (Claude Code, Cursor, ...) plakt om alles automatisch op te zetten.
 
 ```bash
 pnpm install
@@ -87,6 +89,18 @@ pnpm typecheck   # TypeScript-controle
 pnpm lint        # ESLint
 ```
 
+## Demo
+
+Er is een demomodus voor een publieke testomgeving: de loginpagina toont een vast demo-account, registreren en gevoelige instellingen staan uit, en de voorbeelddata wordt elke nacht teruggezet. Zie [docs/SETUP.md](docs/SETUP.md#een-publieke-demo-draaien).
+
+## Feedback en bijdragen
+
+Een bug gevonden of een idee? [Open een issue op GitHub](https://github.com/Kenjy7/crm-juke/issues/new). In de app zit dezelfde link onder het gebruikersmenu ("Give feedback on GitHub"). Pull requests zijn welkom.
+
 ## Status
 
-Gebouwd in 2026 binnen Juke. De code staat hier als portfolio. Gebouwd door [Kenjy Parent](https://github.com/Kenjy7).
+Gebouwd in 2026 binnen Juke, nu open source. Gebouwd door [Kenjy Parent](https://github.com/Kenjy7).
+
+## Licentie
+
+GNU AGPL-3.0, zie [LICENSE](LICENSE). Je mag de CRM gratis gebruiken, aanpassen en zelf hosten. Bied je hem aan als dienst voor anderen (ook in aangepaste vorm), dan moet je de broncode van jouw versie ook openbaar maken onder dezelfde licentie. Voor een commerciële licentie zonder die voorwaarde: neem contact op via [GitHub](https://github.com/Kenjy7).

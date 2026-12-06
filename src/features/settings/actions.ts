@@ -18,6 +18,7 @@ import {
   workspaceSettingsSchema,
 } from "./schemas";
 import { orNull } from "@/lib/form-helpers";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 export const updateWorkspaceAction = workspaceActionClient
   .inputSchema(workspaceSettingsSchema)
@@ -77,6 +78,7 @@ export const updateIssuerAction = workspaceActionClient
 export const updateEmailAction = authActionClient
   .inputSchema(updateEmailSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     const { error } = await ctx.supabase.auth.updateUser({
       email: parsedInput.email,
     });
@@ -87,6 +89,7 @@ export const updateEmailAction = authActionClient
 export const changePasswordAction = authActionClient
   .inputSchema(changePasswordSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     const { error } = await ctx.supabase.auth.updateUser({
       password: parsedInput.password,
     });

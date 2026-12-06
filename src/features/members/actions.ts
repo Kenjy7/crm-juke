@@ -26,6 +26,7 @@ import {
   removeMemberSchema,
   updateRoleSchema,
 } from "./schemas";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 const INVITE_TTL_DAYS = 7;
 
@@ -133,6 +134,7 @@ export const inviteMemberAction = workspaceActionClient
 export const revokeInviteAction = workspaceActionClient
   .inputSchema(inviteIdSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     ensureCanManage(ctx.role);
 
     const [row] = await ctx.db
@@ -154,6 +156,7 @@ export const revokeInviteAction = workspaceActionClient
 export const removeMemberAction = workspaceActionClient
   .inputSchema(removeMemberSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     // Members can remove themselves; admins can remove others. The DB
     // trigger enforces "can't remove the last owner".
     const isSelf = parsedInput.userId === ctx.userId;
@@ -237,6 +240,7 @@ export const removeMemberAction = workspaceActionClient
 export const updateMemberRoleAction = workspaceActionClient
   .inputSchema(updateRoleSchema)
   .action(async ({ parsedInput, ctx }) => {
+    assertNotDemo();
     if (ctx.role !== "owner") {
       throw new ActionError("Only owners can change member roles");
     }

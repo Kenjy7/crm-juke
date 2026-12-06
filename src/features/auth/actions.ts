@@ -11,10 +11,12 @@ import {
   signUpSchema,
   updatePasswordSchema,
 } from "./schemas";
+import { assertNotDemo } from "@/lib/demo-guard";
 
 export const signUpAction = actionClient
   .inputSchema(signUpSchema)
   .action(async ({ parsedInput }) => {
+    assertNotDemo();
     const supabase = await createClient();
     const { error } = await supabase.auth.signUp({
       email: parsedInput.email,
@@ -49,6 +51,7 @@ export const signOutAction = actionClient.action(async () => {
 export const requestResetAction = actionClient
   .inputSchema(requestResetSchema)
   .action(async ({ parsedInput }) => {
+    assertNotDemo();
     const supabase = await createClient();
     const { error } = await supabase.auth.resetPasswordForEmail(
       parsedInput.email,
@@ -63,6 +66,7 @@ export const requestResetAction = actionClient
 export const updatePasswordAction = actionClient
   .inputSchema(updatePasswordSchema)
   .action(async ({ parsedInput }) => {
+    assertNotDemo();
     const supabase = await createClient();
     const { error } = await supabase.auth.updateUser({
       password: parsedInput.password,

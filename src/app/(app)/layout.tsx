@@ -4,6 +4,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app/app-sidebar";
+import { DemoBanner } from "@/components/app/demo-banner";
 import { MailAutoSync } from "@/features/mail-accounts/components/mail-auto-sync";
 import { CommandPalette } from "@/features/command-palette/command-palette";
 import { loadCommandIndex } from "@/features/command-palette/queries";
@@ -39,6 +40,7 @@ export default async function AppLayout({
       />
       <SidebarInset>
         <CommandPalette index={commandIndex}>
+          <DemoBanner />
           <header className="border-border/60 flex h-14 shrink-0 items-center gap-2 border-b px-4">
             <SidebarTrigger className="-ml-1" />
             <div className="flex-1" />
